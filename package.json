@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:api": "node --env-file-if-exists=.env server/index.ts",
     "build": "tsc -b && vite build",
+    "build:local": "tsc -b && vite build --mode local-preview",
     "test": "vitest run",
     "preview": "vite preview"
   },
@@ -13,7 +15,8 @@
     "@coderline/alphatab": "^1.8.4",
     "lucide-react": "^0.468.0",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react-dom": "^18.3.1",
+    "zod": "^4.6.7"
   },
   "optionalDependencies": {
     "@rolldown/binding-darwin-arm64": "1.2.9",

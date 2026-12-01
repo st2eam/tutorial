@@ -1,27 +1,35 @@
 # 拾艺
 
-一个给自己用的技能教程合集 PWA。当前包含音乐分类下的尤克里里课程，以及半音阶口琴《天空之城》开头乐句入门，学习进度保存在当前浏览器，无账号或后端。其他技能可以通过课程数据文件加入，不需要为步骤型课程另写页面。
+一个给自己用的学习路线与课程 PWA。在本机输入学习目标，AI 先搜索学习资料，再按 [路线 SKILL](.agents/skills/learning-roadmap/SKILL.md) 组织阶段、先修、练习和来源。已有尤克里里与半音阶口琴课程仍可直接打开，不依赖 AI。
 
 ## 本地运行
 
+需要 Node.js 22.18 或以上版本。先安装依赖：
+
 ```bash
-npm install
-npm run dev
+npm ci
 ```
 
-验证规则与生产构建：
+在一个终端运行 `npm run dev:api`，另一个运行 `npm run dev`，然后打开 **http://127.0.0.1:5173**。服务只监听本机，不供公网调用；没有密钥时仍可浏览已有课程和已保存的路线。
+
+要生成路线，打开 **设置 → DeepSeek**，粘贴你的 [DeepSeek API 密钥](https://platform.deepseek.com/api_keys)，点击「保存密钥」。无需重启即可用于下一次生成。保存时不会向 DeepSeek 发请求，密钥是否有效在生成时确认。密钥仅保留在本机服务内存，可在设置中清除；浏览器刷新不影响，服务重启后需重新输入。
+
+如需让密钥在重启后仍可用，也可在环境变量或项目根目录的 `.env` 中设置 `DEEPSEEK_API_KEY`（见 [.env.example](.env.example)），修改后重启 `npm run dev:api`。网页设置的密钥优先，清除后回退到环境变量。`.env` 不会被 Git 跟踪；不要使用 `VITE_` 前缀配置密钥。
+
+生成时，服务先将目标的前 128 个 Unicode 字符作为查询发送给 DeepSeek Search API，再把完整目标和通过校验的搜索摘要交给启用思考模式的 `deepseek-flash` 编排。搜索和生成分别计费；请勿在目标中填写密钥或个人敏感信息。路线、资源和完成状态保存到当前浏览器的 IndexedDB，详情页可下载 JSON。连续使用同一网址：`localhost`、`127.0.0.1`、不同端口和 GitHub Pages 均有各自的浏览器存储，不会自动迁移；旧课程可用「设置」中的备份迁移，课程备份不包含生成路线。
 
 ```bash
-npm test
-npm run build
-npm run preview
+npm test                 # 用测试数据验证，不调用计费 API
+npm run build            # GitHub Pages 静态构建，不启用生成
+npm run build:local      # 构建支持生成和离线缓存的本机生产版本
+npm run preview          # http://127.0.0.1:4173；生成仍需 npm run dev:api
 ```
 
 ## GitHub Pages 部署
 
 将项目推送到 GitHub 仓库的 `main` 分支，在仓库 Settings → Pages 中把 Build and deployment 的 Source 设为 **GitHub Actions**。`.github/workflows/deploy.yml` 会自动构建并发布 `dist`。
 
-网站为 PWA，课程和练习功能可离线使用。进度只保存在当前浏览器，可在设置页导出或导入“拾艺” JSON 备份。
+GitHub Pages 版本不提供 AI 生成。站内课程和练习在首次缓存后可离线使用；课程进度保存在当前浏览器，可在设置页导出或导入「拾艺」JSON 备份。
 
 ## 添加课程
 

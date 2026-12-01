@@ -1,0 +1,66 @@
+---
+name: 拾艺
+description: 用紧凑的学习入口和可操作的路径呈现课程与练习。
+colors:
+  paper: "#f7f4f0"
+  surface: "#fffdfa"
+  ink: "#282029"
+  muted: "#645864"
+  primary: "#603e59"
+  primary-dark: "#492f45"
+  primary-soft: "#f1e8ef"
+  line: "#d9cdd5"
+  connector: "#90768a"
+typography:
+  display:
+    fontFamily: "Songti SC, Noto Serif SC, STSong, SimSun, serif"
+    fontWeight: 650
+    lineHeight: 1.21
+    letterSpacing: "-.025em"
+  body:
+    fontFamily: "PingFang SC, Noto Sans SC, Microsoft YaHei, sans-serif"
+rounded:
+  inset-control: "6px"
+  control: "8px"
+  progress: "9px"
+  course-link: "12px"
+  panel: "14px"
+spacing:
+  phone-gutter: "16px"
+  desktop-gutter: "32px"
+components:
+  button-primary:
+    backgroundColor: "{colors.primary}"
+    textColor: "#fffdf8"
+    rounded: "{rounded.control}"
+    height: "44px"
+---
+
+# Design System: 拾艺
+
+## Overview
+
+保留拾艺原有标识、衬线标题和梅紫色系。新的页顶导航以同一条阅读轴串联学习路线和原有课程；内容靠位置、字号、留白和边线区分，不为每层信息加标签。
+
+## Colors
+
+暖纸色为背景，较亮的表面放输入、节点和必要的面板。梅紫标出主要操作、当前节点和学习进度；完成状态同时用勾选图标和文本表达。
+
+## Typography
+
+中文衬线用于页面、阶段和节点详情的标题；表单、控制项和正文使用系统无衬线。不加载远程字体，保证离线与系统回退。标题允许换行；详情正文用易扫读的短段落。
+
+## Layout
+
+路线页面最大宽度 1200px，课程页面 1060px，首页输入和内容靠同一阅读轴。宽屏左侧显示按阶段分组的依赖图，右侧展开当前节点；低于 850px 在对应节点下就地展开，避免横向拖动。手机侧边距 16px，桌面 32px。
+
+## Elevation & Depth
+
+新页面以 1px 边线和背景色区分层级，不用大范围投影把同一组内容拆成浮层。
+
+## Components
+
+- **输入区：** 页面问题兼作可访问名称；示例填入可编辑内容，不直接提交。
+- **节点：** 用按钮打开详情；连线显示先修，详情提供文字版的可跳转先修项。完成或撤销需由学习者操作。
+- **生成阶段：** 反映真实搜索、编排、保存，不显示推测百分比。
+- **课程与曲谱：** 共享页顶导航和基本颜色，不改变谱面、播放控件或练习行为。

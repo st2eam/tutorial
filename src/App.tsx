@@ -10,6 +10,9 @@ import { COURSE_SCORE_MANIFEST } from './data/score-manifest'
 import { ScorePlayer } from './components/ScorePlayer'
 import { InteractivePractice } from './components/InteractivePractice'
 import { findInteractiveCourse, INTERACTIVE_COURSES } from './data/interactive-course'
+import { DeepSeekSettings } from './roadmap/DeepSeekSettings'
+import { RoadmapDetail, RoadmapGeneration, RoadmapHome } from './roadmap/RoadmapPages'
+import { useRoadmaps } from './roadmap/useRoadmaps'
 import {
   currentGuidedLesson, currentTask, emptyProgress, exportBackup, getGuidedProgress, getSongProgress,
   getInteractiveProgress, updateInteractiveProgress,
@@ -18,13 +21,16 @@ import {
   type TaskFeedback, type UserProgress,
 } from './lib/progress'
 
-type Page = 'today' | 'practice' | 'skills' | 'skill' | 'songs' | 'song' | 'score' | 'lesson' | 'workshop' | 'guided-course' | 'growth' | 'settings'
-const NAV_ITEMS: { id: Page; label: string; Icon: typeof Home }[] = [
-  { id: 'today', label: '今日', Icon: Home },
-  { id: 'skills', label: '技能', Icon: Shapes },
-  { id: 'growth', label: '成长', Icon: Sprout },
+const PAGES = ['home', 'generate', 'roadmap', 'today', 'practice', 'skills', 'skill', 'songs', 'song', 'score', 'lesson', 'workshop', 'guided-course', 'growth', 'settings'] as const
+type Page = typeof PAGES[number]
+const NAV_ITEMS = [
+  { id: 'today', label: '继续学习', Icon: Home },
+  { id: 'skills', label: '课程', Icon: BookOpen },
+  { id: 'growth', label: '进度', Icon: Sprout },
   { id: 'settings', label: '设置', Icon: Settings },
-]
+] as const
+
+const COURSE_PAGES: Page[] = ['skills', 'skill', 'songs', 'song', 'score', 'lesson', 'workshop', 'guided-course']
 
 function setPage(page: Page) {
   window.location.hash = `/${page}`
@@ -47,12 +53,11 @@ function setLessonRoute(songId: string, stage: number, bar: number, visit: numbe
   window.scrollTo(0, 0)
 }
 
-function Brand({ compact = false }: { compact?: boolean }) {
-  return <div className={`brand ${compact ? 'brand--compact' : ''}`}>
-    <img className="brand-mark" src={`${import.meta.env.BASE_URL}icons/icon.svg`} alt="" aria-hidden="true" />
+function Brand() {
+  return <span className="brand">
+    <img className="brand-mark" src={`${import.meta.env.BASE_URL}icons/icon.svg`} alt="" />
     <span className="brand-name">拾艺</span>
-    {!compact && <span className="brand-tagline">今天，只学下一小步</span>}
-  </div>
+  </span>
 }
 
 function Artwork({ song, large = false }: { song: Song; large?: boolean }) {
@@ -181,6 +186,12 @@ function App() {
   const [selectedSkillId, setSelectedSkillId] = useState(initialRoute.page === 'skill' ? initialRoute.id ?? 'ukulele' : 'ukulele')
   const [selectedGuidedCourseId, setSelectedGuidedCourseId] = useState<string | null>(() => initialRoute.page === 'guided-course' ? initialRoute.id ?? null : null)
   const [selectedWorkshopId, setSelectedWorkshopId] = useState<string | null>(() => initialRoute.page === 'workshop' ? initialRoute.id ?? null : null)
+  const [selectedRoadmapId, setSelectedRoadmapId] = useState(initialRoute.page === 'roadmap' ? initialRoute.id : undefined)
+  const roadmaps = useRoadmaps()
+  const selectedRoadmap = roadmaps.entries.find(({ id }) => id === selectedRoadmapId)
+  const view = `${page}:${selectedRoadmapId ?? ''}`
+  const previousView = useRef(view)
+  const main = useRef<HTMLElement>(null)
   const [feedbackOpen, setFeedbackOpen] = useState(false)
   const [importMessage, setImportMessage] = useState('')
   const [online, setOnline] = useState(navigator.onLine)
@@ -200,10 +211,16 @@ function App() {
       if (route.page === 'skill') setSelectedSkillId(route.id ?? 'ukulele')
       if (route.page === 'guided-course') setSelectedGuidedCourseId(route.id ?? null)
       if (route.page === 'workshop') setSelectedWorkshopId(route.id ?? null)
+      setSelectedRoadmapId(route.page === 'roadmap' ? route.id : undefined)
     }
     window.addEventListener('hashchange', sync)
     return () => window.removeEventListener('hashchange', sync)
   }, [])
+
+  useEffect(() => {
+    if (previousView.current !== view) main.current?.focus({ preventScroll: true })
+    previousView.current = view
+  }, [view])
 
   useEffect(() => {
     const onlineChange = () => setOnline(navigator.onLine)
@@ -299,7 +316,7 @@ function App() {
   }
 
   function clearProgress() {
-    if (!window.confirm('确定清空所有学习进度吗？这个操作无法撤销。建议先导出备份。')) return
+    if (!window.confirm('确定清空课程进度吗？已生成的路线不会受影响。建议先导出课程备份。')) return
     setProgress(emptyProgress())
     setSelectedSongId(null)
     setPage('today')
@@ -326,35 +343,33 @@ function App() {
     setRoute('guided-course', course.id)
   }
 
+  const isRoadmapPage = page === 'home' || page === 'generate' || page === 'roadmap'
+  const generationBusy = ['connecting', 'searching', 'planning', 'saving'].includes(roadmaps.stage)
+  const startGeneration = (topic: string) => roadmaps.start(topic, () => setPage('generate'), (id) => {
+    if (readRoute().page === 'generate') window.location.replace(`#/roadmap/${id}`)
+  })
+
   return <div className="app-shell">
-    <aside className="sidebar">
-      <Brand />
-      <div className="sidebar-rule" />
-      <span className="nav-caption">我的学习</span>
-      <Navigation page={page} onSkills={() => setPage('skills')} />
-      <div className="sidebar-bottom">
-        <div className="sidebar-note"><AudioLines size={17} /><span>慢一点，也在前进</span></div>
-        <p>拾艺 · 技能学习手册</p>
-      </div>
-    </aside>
-
-    <div className="mobile-topbar"><Brand compact /><span className={`network-state ${online ? '' : 'network-state--offline'}`}><i />{online ? '已准备好' : '离线练习'}</span></div>
-
-    <main className="main-layout">
+    <header className="site-header"><div className="site-nav-wrap">
+      <a href="#/" className="site-brand" aria-label="拾艺首页"><Brand /></a>
+      <Navigation page={page} />
+    </div></header>
+    <main className={`site-main site-main--${isRoadmapPage ? 'routes' : 'course'}`} tabIndex={-1} ref={main}>
       <div className="main-column">
-        <header className="page-topline">
-          <div><span className="eyebrow">{pageLabel(page)}</span><h1>{pageTitle(page, activeSong, selectedSong, selectedGuidedCourse, activeGuidedCourse, lessonStage)}</h1></div>
-          <div className={`network-state network-state--desktop ${online ? '' : 'network-state--offline'}`}><i />{online ? '内容已就绪' : '离线可练习'}</div>
-        </header>
+        {!isRoadmapPage && <header className="page-topline"><h1>{pageTitle(page, activeSong, selectedSong, selectedGuidedCourse, activeGuidedCourse, lessonStage, findSkill(selectedSkillId)?.title)}</h1></header>}
+        {page === 'home' && <RoadmapHome topic={roadmaps.topic} onTopic={roadmaps.setTopic} onStart={() => startGeneration(roadmaps.topic)} enabled={roadmaps.enabled} online={online} busy={generationBusy} entries={roadmaps.entries} readError={roadmaps.readError} hasStarted={hasStarted} />}
+        {page === 'generate' && <RoadmapGeneration topic={roadmaps.generationTopic} stage={roadmaps.stage} failure={roadmaps.failure} enabled={roadmaps.enabled} online={online} latestId={roadmaps.latestId} retry={() => startGeneration(roadmaps.generationTopic)} cancel={roadmaps.cancel} />}
+        {page === 'roadmap' && (selectedRoadmap ? <RoadmapDetail key={selectedRoadmap.id} entry={selectedRoadmap} online={online} unsaved={roadmaps.unsaved.includes(selectedRoadmap.id)} onToggle={(id) => roadmaps.toggle(selectedRoadmap, id)} />
+          : <section className="generation-page"><a className="route-back" href="#/"><ArrowLeft size={16} /> 返回首页</a><h1 className="roadmap-heading">{!roadmaps.loaded ? '正在读取路线' : roadmaps.readError ? '无法读取路线' : '此浏览器中没有这条路线'}</h1></section>)}
 
-        {page === 'today' && activeSong && activeSongProgress && task && <><TodayPage song={activeSong} item={activeSongProgress} task={task} onContinue={() => setPage(activeSongProgress.completedTaskIds.length >= activeSong.tasks.length ? 'song' : 'practice')} onSongs={() => setPage('skills')} /><InProgressList progress={progress} activeCourseId={activeSong.id} onSong={onSongCard} onGuided={onGuidedCourse} /></>}
+        {page === 'today' && activeSong && activeSongProgress && task && <><TodayPage song={activeSong} item={activeSongProgress} task={task} onContinue={() => activeSongProgress.completedTaskIds.length >= activeSong.tasks.length ? setRoute('song', activeSong.id) : setPage('practice')} onSongs={() => setPage('skills')} /><InProgressList progress={progress} activeCourseId={activeSong.id} onSong={onSongCard} onGuided={onGuidedCourse} /></>}
         {page === 'today' && activeGuidedCourse && activeGuidedProgress && guidedLesson && <><GuidedTodayPage course={activeGuidedCourse} item={activeGuidedProgress} lesson={guidedLesson} onContinue={() => setPage('practice')} onSkills={() => setPage('skills')} /><InProgressList progress={progress} activeCourseId={activeGuidedCourse.id} onSong={onSongCard} onGuided={onGuidedCourse} /></>}
         {page === 'today' && !hasStarted && <><TodayEmptyPage onSkills={() => setPage('skills')} /><InProgressList progress={progress} activeCourseId={null} onSong={onSongCard} onGuided={onGuidedCourse} /></>}
         {page === 'practice' && activeSong && activeSongProgress && task && <PracticePage song={activeSong} task={task} item={activeSongProgress} onBack={() => setPage('today')} onFinish={() => setFeedbackOpen(true)} onFullScore={() => setRoute('score', activeSong.id)} />}
         {page === 'practice' && activeGuidedCourse && activeGuidedProgress && guidedLesson && <GuidedLessonPage course={activeGuidedCourse} item={activeGuidedProgress} lesson={guidedLesson} onBack={() => setPage('today')} onFinish={() => setFeedbackOpen(true)} />}
         {page === 'practice' && !hasStarted && <TodayEmptyPage onSkills={() => setPage('skills')} />}
         {page === 'skills' && <SkillsPage onSkill={onSkill} />}
-        {page === 'skill' && selectedSkillId === 'ukulele' && <><SkillIntro onSongs={() => setPage('songs')} /><InteractiveCourseList onOpen={(id) => setRoute('workshop', id)} /><SongsPage progress={progress} onSong={onSongCard} completedSongs={completedSongs.length} /></>}
+        {page === 'skill' && selectedSkillId === 'ukulele' && <><SkillIntro /><InteractiveCourseList onOpen={(id) => setRoute('workshop', id)} /><SongsPage progress={progress} onSong={onSongCard} completedSongs={completedSongs.length} /></>}
         {page === 'skill' && selectedSkillId !== 'ukulele' && <GuidedCoursesPage skill={findSkill(selectedSkillId)} onCourse={onGuidedCourse} />}
         {page === 'songs' && <><InteractiveCourseList onOpen={(id) => setRoute('workshop', id)} /><SongsPage progress={progress} onSong={onSongCard} completedSongs={completedSongs.length} /></>}
         {page === 'workshop' && selectedWorkshop && <InteractivePractice key={selectedWorkshop.id} course={selectedWorkshop} progress={getInteractiveProgress(progress, selectedWorkshop)} onProgress={(patch) => update(current => updateInteractiveProgress(current, selectedWorkshop, patch))} onBack={() => setRoute('skill', 'ukulele')} />}
@@ -367,17 +382,9 @@ function App() {
         {page === 'guided-course' && selectedGuidedCourse && <GuidedCoursePage course={selectedGuidedCourse} progress={progress} onStart={() => beginGuidedCourse(selectedGuidedCourse)} onPractice={() => { beginGuidedCourse(selectedGuidedCourse); setPage('practice') }} />}
         {page === 'guided-course' && !selectedGuidedCourse && <GuidedCoursesPage skill={findSkill(selectedSkillId)} onCourse={onGuidedCourse} />}
         {page === 'growth' && <GrowthPage progress={progress} completedSongs={completedSongs.length} masteredChords={masteredChords} />}
-        {page === 'settings' && <SettingsPage progress={progress} importInput={importInput} importMessage={importMessage} onImportMessage={setImportMessage} onExport={downloadProgress} onImport={importProgress} onClear={clearProgress} />}
+        {page === 'settings' && <SettingsPage progress={progress} deepSeek={roadmaps.enabled ? <DeepSeekSettings online={online} /> : null} importInput={importInput} importMessage={importMessage} onImportMessage={setImportMessage} onExport={downloadProgress} onImport={importProgress} onClear={clearProgress} />}
       </div>
-      <aside className="right-rail">
-        {activeSong && activeSongProgress && <ProgressCard song={activeSong} progress={activeSongProgress} completedSongs={completedSongs.length} />}
-        {!activeSong && <LearningSummaryCard progress={progress} />}
-        <div className="rail-quote"><span className="quote-mark">“</span><p>{activeSong ? '音乐不是赶路，是慢慢走进一段旋律。' : '今天学会的一点点，会慢慢变成你的本领。'}</p><span>给今天的你</span></div>
-        {page !== 'practice' && activeSong && <a className="rail-link" href={activeSong.sourceUrl ?? activeSong.scoreUrl} target="_blank" rel="noreferrer">{activeSong.neteaseTrackId ? '去网易云听原曲' : '查看参考来源'} <ExternalLink size={14} /></a>}
-      </aside>
     </main>
-
-    <nav className="bottom-nav" aria-label="主导航">{NAV_ITEMS.map(({ id, label, Icon }) => <button key={id} type="button" className={page === id || (id === 'skills' && ['skill', 'songs', 'song', 'score', 'lesson', 'guided-course'].includes(page)) ? 'bottom-nav-item is-active' : 'bottom-nav-item'} onClick={() => setPage(id)}><Icon size={20} strokeWidth={1.8} /><span>{label}</span></button>)}</nav>
 
     {feedbackOpen && (activeSong || activeGuidedCourse) && <FeedbackDialog onSelect={submitFeedback} onClose={() => setFeedbackOpen(false)} taskTitle={task?.title ?? guidedLesson?.title ?? ''} />}
     {toast && <div className="toast" role="status"><CheckCircle2 size={17} />{toast}</div>}
@@ -390,8 +397,9 @@ function readRoute(): { page: Page; id?: string; lessonStage?: number; bar?: num
   const [rawPage, rawId, rawStage] = routePath.split('/')
   const query = new URLSearchParams(rawQuery)
   if (rawPage === 'songs') return { page: 'skill', id: 'ukulele' }
-  const page = (['today', 'practice', 'skills', 'skill', 'songs', 'song', 'score', 'lesson', 'workshop', 'guided-course', 'growth', 'settings'] as string[]).includes(rawPage) ? rawPage as Page : 'today'
-  const id = rawId ? decodeURIComponent(rawId) : undefined
+  const page = (PAGES as readonly string[]).includes(rawPage) ? rawPage as Page : 'home'
+  let id: string | undefined
+  try { id = rawId ? decodeURIComponent(rawId) : undefined } catch { return { page: 'home' } }
   const parsedBar = Number(query.get('bar'))
   const parsedVisit = Number(query.get('visit'))
   const bar = Number.isInteger(parsedBar) && parsedBar >= 1 && parsedBar <= 45 ? parsedBar : undefined
@@ -404,25 +412,23 @@ function readRoute(): { page: Page; id?: string; lessonStage?: number; bar?: num
   return { page, id, bar, visit }
 }
 
-function pageLabel(page: Page) {
-  return ({ today: '你的学习节奏', practice: '专注学习', skills: '技能合集', skill: '技能课程', songs: '尤克里里课程', song: '歌曲学习地图', score: '完整曲谱', lesson: '教程预览', workshop: '互动练习', 'guided-course': '学习课程', growth: '慢慢积累', settings: '学习空间' })[page]
-}
-function pageTitle(page: Page, active?: Song, selected?: Song, guided?: GuidedCourse, activeGuided?: GuidedCourse, lessonStage?: number) {
-  return ({ today: active || activeGuided ? '今天，继续一点点' : '今天，学一点什么？', practice: '把这一小步练熟', skills: '从一项感兴趣的技能开始', skill: '从基础开始，慢慢深入', songs: '想学的歌，都在这里', song: selected?.title ?? active?.title ?? '歌曲学习地图', score: selected?.title ?? '完整曲谱', lesson: selected?.tasks[(lessonStage ?? 1) - 1]?.title ?? '教程预览', workshop: '跟着曲谱练一小段', 'guided-course': guided?.title ?? '开始一门新课程', growth: '每一次练习都算数', settings: '让学习更顺手' })[page]
+function pageTitle(page: Page, active?: Song, selected?: Song, guided?: GuidedCourse, activeGuided?: GuidedCourse, lessonStage?: number, skill?: string) {
+  return ({ home: '', generate: '', roadmap: '', today: '继续学习', practice: active?.title ?? activeGuided?.title ?? '练习', skills: '课程', skill: skill ?? '课程', songs: '尤克里里', song: selected?.title ?? '歌曲课程', score: selected?.title ?? '完整曲谱', lesson: selected?.tasks[(lessonStage ?? 1) - 1]?.title ?? '教程预览', workshop: '互动练习', 'guided-course': guided?.title ?? '课程', growth: '学习进度', settings: '设置' })[page]
 }
 
-function Navigation({ page, onSkills }: { page: Page; onSkills: () => void }) {
-  return <nav className="side-nav" aria-label="主导航">{NAV_ITEMS.map(({ id, label, Icon }) => <button key={id} className={page === id || (id === 'skills' && ['skill', 'songs', 'song', 'score', 'lesson', 'workshop', 'guided-course'].includes(page)) ? 'side-nav-item is-active' : 'side-nav-item'} type="button" onClick={id === 'skills' ? onSkills : () => setPage(id)}><Icon size={18} strokeWidth={1.8} /><span>{label}</span>{(page === id || (id === 'skills' && ['skill', 'songs', 'song', 'score', 'lesson', 'workshop', 'guided-course'].includes(page))) && <span className="nav-active-dot" />}</button>)}</nav>
+function Navigation({ page }: { page: Page }) {
+  return <nav className="site-nav" aria-label="主导航">{NAV_ITEMS.map(({ id, label, Icon }) => {
+    const active = page === id || (id === 'today' && page === 'practice') || (id === 'skills' && COURSE_PAGES.includes(page))
+    return <a href={`#/${id}`} key={id} aria-current={active ? 'page' : undefined}><Icon size={18} strokeWidth={1.7} aria-hidden="true" /><span>{label}</span></a>
+  })}</nav>
 }
 
 function SkillsPage({ onSkill }: { onSkill: (skillId: string) => void }) {
   return <div className="page-content skills-page">
-    <section className="skills-welcome"><span className="eyebrow">慢慢学，也可以学很多</span><h2>每一项技能，<br /><em>都从下一小步开始。</em></h2><p>从一门课程开始，按自己的节奏继续探索。</p></section>
     {CATEGORIES.map((category) => {
       const categorySkills = SKILLS.filter((skill) => skill.categoryId === category.id)
       return <section className="section-block skill-category" key={category.id}>
-        <div className="section-heading"><div><span className="eyebrow">技能分类</span><h2>{category.title}</h2></div><span className="library-total">{categorySkills.length} 项技能</span></div>
-        <p>{category.description}</p>
+        <div className="section-heading"><h2>{category.title}</h2></div>
         <div className="skill-grid">{categorySkills.map((skill) => {
           const count = skill.id === 'ukulele' ? SONGS.length : GUIDED_COURSES.filter((course) => course.skill.id === skill.id).length
           return <button className="skill-card" type="button" key={skill.id} onClick={() => onSkill(skill.id)}>
@@ -436,11 +442,8 @@ function SkillsPage({ onSkill }: { onSkill: (skillId: string) => void }) {
   </div>
 }
 
-function SkillIntro({ onSongs }: { onSongs: () => void }) {
-  return <section className="skill-intro">
-    <div><span className="eyebrow">音乐 · 技能</span><h2>尤克里里</h2><p>先用互动练习学会看谱与动作，再自由选择旧版歌曲内容。</p></div>
-    <button className="button button--secondary" type="button" onClick={onSongs}>浏览课程 <ArrowRight size={15} /></button>
-  </section>
+function SkillIntro() {
+  return <p className="course-intro">先看谱跟练，再挑一首喜欢的曲子。</p>
 }
 
 function GuidedCoursesPage({ skill, onCourse }: { skill?: ReturnType<typeof findSkill>; onCourse: (course: GuidedCourse) => void }) {
@@ -457,7 +460,7 @@ function GuidedCoursePage({ course, progress, onStart, onPractice }: { course: G
   const started = Boolean(progress.courses[course.id])
   const done = isGuidedCourseCompleted(course, item)
   return <div className="page-content guided-detail-page">
-    <section className="guided-detail-hero"><span className="eyebrow">{course.category.title} · {course.skill.title}</span><h2>{course.title}</h2><p>{course.description}</p><span className="pill">{course.lessons.length} 个学习步骤</span></section>
+    <p className="course-intro">{course.description}</p>
     {course.reference && <GuidedReferenceCard reference={course.reference} />}
     <section className="detail-progress"><div className="detail-progress-head"><div><span className="eyebrow">学习路径</span><h3>从基础开始，逐步完成</h3></div><span>{item.completedTaskIds.length} / {course.lessons.length} 步</span></div><div className="progress-track progress-track--large"><span style={{ width: `${Math.round(item.completedTaskIds.length / course.lessons.length * 100)}%` }} /></div>
       <div className="journey-list">{course.lessons.map((step, index) => { const complete = item.completedTaskIds.includes(step.id); const active = lesson.id === step.id && !complete; return <div key={step.id} className={`journey-item ${complete ? 'is-done' : ''} ${active ? 'is-current' : ''}`}><span className="journey-icon">{complete ? <Check size={15} /> : <span>{String(index + 1).padStart(2, '0')}</span>}</span><div><strong>{step.title}</strong><p>{complete ? '已经完成' : active ? '正在这里' : '接下来学习'}</p></div></div> })}</div>
@@ -467,7 +470,7 @@ function GuidedCoursePage({ course, progress, onStart, onPractice }: { course: G
 }
 
 function InteractiveCourseList({ onOpen }: { onOpen: (id: string) => void }) {
-  return <section className="section-block interactive-course-list"><div className="section-heading"><div><span className="eyebrow">新互动练习 · 原创曲谱</span><h2>看谱、听示范、分段跟练</h2></div></div><p>从第一个音或第一个和弦开始。下面两段是原创教学练习，不是《天空之城》或其他歌曲的改编。</p><div className="interactive-course-grid">{INTERACTIVE_COURSES.map(course => <button key={course.id} type="button" onClick={() => onOpen(course.id)}><span className="eyebrow">{course.style === 'fingerstyle' ? '指弹' : '弹唱'} · {course.barCount} 小节</span><strong>{course.title}</strong><span>{course.description}</span><span>开始互动练习 <ArrowRight size={15} /></span></button>)}</div></section>
+  return <section className="section-block interactive-course-list"><div className="section-heading"><div><h2>互动练习</h2></div></div><p>从第一个音或第一个和弦开始。下面两段是原创教学练习，不是《天空之城》或其他歌曲的改编。</p><div className="interactive-course-grid">{INTERACTIVE_COURSES.map(course => <button key={course.id} type="button" onClick={() => onOpen(course.id)}><span className="eyebrow">{course.style === 'fingerstyle' ? '指弹' : '弹唱'} · {course.barCount} 小节</span><strong>{course.title}</strong><span>{course.description}</span><span>开始互动练习 <ArrowRight size={15} /></span></button>)}</div></section>
 }
 
 function GuidedReferenceCard({ reference }: { reference: GuidedReference }) {
@@ -665,7 +668,7 @@ function StatCard({ label, value, unit, detail, icon }: { label: string; value: 
   return <div className="stat-card"><span className="stat-icon">{icon}</span><span className="stat-label">{label}</span><div className="stat-value">{value}<small>{unit}</small></div><span className="stat-detail">{detail}</span></div>
 }
 
-function SettingsPage({ progress, importInput, importMessage, onImportMessage, onExport, onImport, onClear }: { progress: UserProgress; importInput: React.RefObject<HTMLInputElement>; importMessage: string; onImportMessage: (message: string) => void; onExport: () => void; onImport: (file?: File) => void; onClear: () => void }) {
+function SettingsPage({ progress, deepSeek, importInput, importMessage, onImportMessage, onExport, onImport, onClear }: { progress: UserProgress; deepSeek: ReactNode; importInput: React.RefObject<HTMLInputElement>; importMessage: string; onImportMessage: (message: string) => void; onExport: () => void; onImport: (file?: File) => void; onClear: () => void }) {
   const [installPrompt, setInstallPrompt] = useState<Event | null>(null)
   useEffect(() => {
     const listener = (event: Event) => { event.preventDefault(); setInstallPrompt(event) }
@@ -678,31 +681,21 @@ function SettingsPage({ progress, importInput, importMessage, onImportMessage, o
     setInstallPrompt(null)
   }
   return <div className="page-content settings-page">
-    <section className="settings-intro"><span className="eyebrow">你的数据，只留在你的设备</span><h2>让学习一直<br /><em>保持舒服的样子。</em></h2><p>当前记录约 {progress.history.length} 次学习。导出一份备份，就可以带去另一台设备。</p></section>
+    {deepSeek}
+    <p className="course-intro">此浏览器有 {progress.history.length} 次课程练习记录。课程备份不包含生成路线，路线可在详情中下载。</p>
     <div className="settings-group"><span className="settings-group-title">数据与备份</span>
       <button className="settings-row" type="button" onClick={onExport}><span className="settings-row-icon"><Download size={18} /></span><span className="settings-row-copy"><strong>导出学习进度</strong><small>保存为 JSON 备份文件</small></span><ChevronRight size={17} /></button>
       <button className="settings-row" type="button" onClick={() => importInput.current?.click()}><span className="settings-row-icon"><Upload size={18} /></span><span className="settings-row-copy"><strong>导入学习进度</strong><small>从另一台设备恢复备份</small></span><ChevronRight size={17} /></button>
       <input ref={importInput} className="visually-hidden" type="file" accept="application/json,.json" aria-label="选择拾艺学习进度备份文件" onChange={(event) => { void onImport(event.target.files?.[0]); event.currentTarget.value = '' }} />
       {importMessage && <p className="import-message" role="status">{importMessage}</p>}
-      <button className="settings-row settings-row--danger" type="button" onClick={onClear}><span className="settings-row-icon"><RotateCcw size={18} /></span><span className="settings-row-copy"><strong>清空所有学习进度</strong><small>操作无法撤销，建议先导出备份</small></span><ChevronRight size={17} /></button>
+      <button className="settings-row settings-row--danger" type="button" onClick={onClear}><span className="settings-row-icon"><RotateCcw size={18} /></span><span className="settings-row-copy"><strong>清空课程进度</strong><small>操作无法撤销，建议先导出备份</small></span><ChevronRight size={17} /></button>
     </div>
     <div className="settings-group"><span className="settings-group-title">使用体验</span>
       <div className="settings-row settings-row--static"><span className="settings-row-icon"><Volume2 size={18} /></span><span className="settings-row-copy"><strong>离线学习</strong><small>课程和节拍器可在首次打开后离线使用</small></span><span className="settings-value-pill">已开启</span></div>
       <button className="settings-row" type="button" onClick={() => { if (installPrompt) void install(); else onImportMessage('在浏览器菜单中选择“添加到主屏幕”，即可像 App 一样打开。') }}><span className="settings-row-icon"><Download size={18} /></span><span className="settings-row-copy"><strong>添加到主屏幕</strong><small>把拾艺放到桌面，学习时更方便</small></span><ChevronRight size={17} /></button>
     </div>
-    <div className="settings-about"><Brand compact /><p>课程中的图示和练习说明为拾艺自制，未收录完整歌词或原唱录音。听歌请前往官方音乐平台。</p><span>拾艺 v0.2 · 技能学习手册</span></div>
+    <div className="settings-about"><Brand /><p>课程中的图示和练习说明为拾艺自制，未收录完整歌词或原唱录音。听歌请前往官方音乐平台。</p><span>拾艺 v0.2 · 技能学习手册</span></div>
   </div>
-}
-
-function ProgressCard({ song, progress, completedSongs }: { song: Song; progress: ReturnType<typeof getSongProgress>; completedSongs: number }) {
-  const percent = Math.round(progress.completedTaskIds.length / song.tasks.length * 100)
-  return <section className="rail-card rail-progress"><div className="rail-card-head"><span>音乐 · 尤克里里</span><span className="rail-leaf"><Sprout size={16} /></span></div><div className="rail-big-stat">{completedSongs}<small> / 5 首</small></div><p>完整学会曲目（弹唱或独奏）</p><div className="rail-goal-track"><span style={{ width: `${completedSongs / 5 * 100}%` }} /></div><div className="rail-divider" /><div className="rail-current"><span className="rail-current-kicker">正在学习</span><strong>《{song.title}》</strong><div className="rail-current-meta"><span>{progress.completedTaskIds.length} 个小步骤</span><span>{percent}%</span></div><div className="progress-track"><span style={{ width: `${percent}%` }} /></div></div><span className="rail-encouragement">{completedSongs === 0 ? '每一次拿起琴都算开始。' : `你已经完整收下 ${completedSongs} 首歌。`}</span></section>
-}
-
-function LearningSummaryCard({ progress }: { progress: UserProgress }) {
-  const activeCount = Object.keys(progress.courses).length
-  const completeCount = GUIDED_COURSES.filter((course) => isGuidedCourseCompleted(course, getGuidedProgress(progress, course))).length
-  return <section className="rail-card learning-summary-card"><div className="rail-card-head"><span>技能学习</span><span className="rail-leaf"><Sprout size={16} /></span></div><div className="rail-big-stat">{activeCount}<small> 门进行中</small></div><p>每门课程都独立保存进度。</p><div className="rail-divider" /><div className="rail-current"><span className="rail-current-kicker">已完成</span><strong>{completeCount} 门课程</strong></div><span className="rail-encouragement">今天学会的一点点，也算数。</span></section>
 }
 
 function FeedbackDialog({ onSelect, onClose, taskTitle }: { onSelect: (feedback: TaskFeedback) => void; onClose: () => void; taskTitle: string }) {
