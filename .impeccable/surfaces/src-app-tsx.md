@@ -7,7 +7,7 @@ related_targets: ["src/styles.css", "src/roadmap/RoadmapPages.tsx", "src/roadmap
 
 # 学习路线
 
-Operate · 本机自学者将学习目标变成一张可继续的路线。根页优先保证提交与可回到课程；路线详情优先保证下一项练习、先修和来源。
+Operate · 自学者将学习目标变成一张可继续的路线。根页优先保证提交与可回到课程；路线详情优先保证下一项练习、先修和来源。
 
 ## Direction contract
 

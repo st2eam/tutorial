@@ -5,7 +5,7 @@ export const TopicSchema = z.string().trim().min(1).max(TOPIC_LIMIT)
 
 const id = z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/)
 const text = (max: number) => z.string().trim().min(1).max(max)
-const node = z.strictObject({
+export const RoadmapNodeSchema = z.strictObject({
   id,
   title: text(64),
   outcome: text(240),
@@ -23,7 +23,7 @@ export const RoadmapDraftSchema = z.strictObject({
   stages: z.array(z.strictObject({
     id,
     title: text(48),
-    nodes: z.array(node).min(1).max(6),
+    nodes: z.array(RoadmapNodeSchema).min(1).max(6),
   })).min(2).max(6),
 })
 
@@ -70,7 +70,7 @@ export const RoadmapSchema = RoadmapDraftSchema.extend({
 })
 
 export type Roadmap = z.infer<typeof RoadmapSchema>
-export type RoadmapNode = z.infer<typeof node>
+export type RoadmapNode = z.infer<typeof RoadmapNodeSchema>
 export type RoadmapSource = z.infer<typeof source>
 
 export const SavedRoadmapSchema = z.strictObject({
@@ -85,12 +85,10 @@ export const SavedRoadmapSchema = z.strictObject({
 })
 export type SavedRoadmap = z.infer<typeof SavedRoadmapSchema>
 
-export const FailureCode = z.enum(['unconfigured', 'bad_request', 'busy', 'search', 'refusal', 'invalid_result', 'timeout', 'unavailable'])
-export const GenerationEventSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('searching') }),
-  z.object({ type: z.literal('planning') }),
-  z.object({ type: z.literal('complete'), roadmap: RoadmapSchema }),
-  z.object({ type: z.literal('error'), code: FailureCode }),
-])
-export type GenerationEvent = z.infer<typeof GenerationEventSchema>
-export type GenerationFailure = z.infer<typeof FailureCode>
+export type GenerationFailure = 'unconfigured' | 'bad_request' | 'rate_limit' | 'balance' | 'search' | 'refusal' | 'invalid_result' | 'timeout' | 'unavailable'
+
+export class GenerationError extends Error {
+  constructor(readonly code: GenerationFailure) {
+    super(code)
+  }
+}

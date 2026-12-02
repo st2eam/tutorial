@@ -1,11 +1,29 @@
 import { useEffect, useRef, useState } from 'react'
-import { requestRoadmap, RoadmapRequestError } from './client'
-import { loadRoadmaps, saveRoadmap } from './storage'
-import { TopicSchema, type GenerationFailure, type SavedRoadmap } from './schema'
+import { requestRoadmap, type SearchSummary } from './client'
+import { previewKey, summarizeNode, type RoadmapPreview } from './deepSeekStream'
+import { deleteRoadmap, loadRoadmaps, saveRoadmap, updateRoadmap } from './storage'
+import { GenerationError, TopicSchema, type GenerationFailure, type Roadmap, type SavedRoadmap } from './schema'
 
 const DRAFT_KEY = 'shiyi.roadmap.draft'
-const LOCAL_SITE = window.location.hostname === '127.0.0.1' && (import.meta.env.DEV || import.meta.env.MODE === 'local-preview')
-export type GenerationStage = 'idle' | 'connecting' | 'searching' | 'planning' | 'saving' | 'error' | 'canceled' | 'complete'
+export type GenerationStage = 'idle' | 'searching' | 'planning' | 'saving' | 'error' | 'canceled' | 'complete'
+export type GenerationProgress = {
+  search?: SearchSummary
+  preview: Record<string, RoadmapPreview>
+  plan?: { stages: number; nodes: number; first?: string }
+  saved?: boolean
+  latestId?: string
+}
+
+type ProgressChanges = Map<string, { done: boolean }>
+
+function applyProgress(entry: SavedRoadmap, changes: ProgressChanges): SavedRoadmap {
+  const completed = new Set(entry.completed)
+  for (const [id, { done }] of changes) {
+    if (done) completed.add(id)
+    else completed.delete(id)
+  }
+  return { ...entry, completed: [...completed] }
+}
 
 function getDraft() {
   try { return sessionStorage.getItem(DRAFT_KEY) ?? '' } catch { return '' }
@@ -20,10 +38,20 @@ export function useRoadmaps() {
   const [loaded, setLoaded] = useState(false)
   const [readError, setReadError] = useState(false)
   const [unsaved, setUnsaved] = useState<string[]>([])
-  const [latestId, setLatestId] = useState<string>()
+  const [generation, setGeneration] = useState<GenerationProgress>({ preview: {} })
+  const [hasKey, setHasKey] = useState(false)
+  const key = useRef<string>()
   const active = useRef<AbortController | null>(null)
-  const updated = useRef(new Map<string, SavedRoadmap>())
+
+  function setKey(next?: string) {
+    key.current = next
+    setHasKey(Boolean(next))
+  }
+  const updated = useRef(new Map<string, SavedRoadmap | null>())
   const writes = useRef(Promise.resolve())
+  const newUnsaved = useRef(new Set<string>())
+  const managed = useRef(new Set<string>())
+  const pendingProgress = useRef(new Map<string, ProgressChanges>())
 
   useEffect(() => {
     let live = true
@@ -33,64 +61,168 @@ export function useRoadmaps() {
     return () => { live = false }
   }, [])
 
-  async function persist(entry: SavedRoadmap) {
+  function show(entry: SavedRoadmap) {
     updated.current.set(entry.id, entry)
     setEntries((current) => current.some(({ id }) => id === entry.id)
       ? current.map((item) => item.id === entry.id ? entry : item)
       : [entry, ...current])
-    const write = writes.current.then(() => saveRoadmap(entry))
-    writes.current = write.catch(() => undefined)
-    let saved = true
-    try { await write } catch { saved = false }
-    if (updated.current.get(entry.id) === entry) {
-      setUnsaved((ids) => saved ? ids.filter((id) => id !== entry.id) : [...new Set([...ids, entry.id])])
-    }
   }
 
-  function start(target: string, goToGeneration: () => void, onComplete: (id: string) => void) {
+  function queue<T>(work: () => Promise<T>) {
+    const write = writes.current.then(work)
+    writes.current = write.then(() => undefined, () => undefined)
+    return write
+  }
+
+  function markSaved(id: string, saved: boolean) {
+    setUnsaved((ids) => saved ? ids.filter((item) => item !== id) : [...new Set([...ids, id])])
+  }
+
+  async function persistNew(entry: SavedRoadmap) {
+    let saved = false
+    try {
+      await queue(() => saveRoadmap(entry))
+      saved = true
+    } catch {
+      newUnsaved.current.add(entry.id)
+    }
+    show(entry)
+    markSaved(entry.id, saved)
+    return saved
+  }
+
+  function start(target: string, goToGeneration: () => void) {
     const input = TopicSchema.safeParse(target)
-    if (active.current || !input.success || !LOCAL_SITE || !navigator.onLine) return
+    const apiKey = key.current
+    if (active.current || !input.success || !apiKey || !navigator.onLine) return
     const controller = new AbortController()
     active.current = controller
+    const timeout = window.setTimeout(() => controller.abort(new GenerationError('timeout')), 150_000)
     try { sessionStorage.setItem(DRAFT_KEY, input.data) } catch { /* Draft persistence is optional. */ }
-    setLatestId(undefined)
     setGenerationTopic(input.data)
-    setStage('connecting')
+    setGeneration({ preview: {} })
+    setStage('searching')
     goToGeneration()
     void (async () => {
       try {
-        const roadmap = await requestRoadmap(input.data, controller.signal, setStage)
+        const roadmap = await requestRoadmap(apiKey, input.data, controller.signal, (update) => {
+          if (active.current !== controller || controller.signal.aborted) return
+          if (update.type === 'planning') {
+            setGeneration({ search: update.search, preview: {} })
+            setStage('planning')
+          } else {
+            const item = update.preview
+            setGeneration((current) => ({ ...current, preview: { ...current.preview, [previewKey(item)]: item } }))
+          }
+        })
         controller.signal.throwIfAborted()
+        window.clearTimeout(timeout)
         const id = crypto.randomUUID()
+        const nodes = roadmap.stages.flatMap(({ nodes }) => nodes)
+        const first = nodes.find(({ optional, prerequisites }) => !optional && prerequisites.length === 0)?.title
+        const items: RoadmapPreview[] = [
+          { kind: 'title', text: roadmap.title },
+          { kind: 'goal', text: roadmap.goal },
+          ...roadmap.stages.flatMap(({ title, nodes }, stage): RoadmapPreview[] => [
+            { kind: 'stage', stage, text: title },
+            ...nodes.map((item, node): RoadmapPreview => ({ kind: 'node', stage, node, complete: true, fields: summarizeNode(item) })),
+          ]),
+        ]
+        const preview = Object.fromEntries(items.map((item) => [previewKey(item), item]))
+        setGeneration((current) => ({ ...current, preview, plan: { stages: roadmap.stages.length, nodes: nodes.length, first } }))
         setStage('saving')
-        await persist({ id, roadmap, topic: input.data, completed: [], createdAt: new Date().toISOString() })
+        const saved = await persistNew({ id, roadmap, topic: input.data, completed: [], createdAt: new Date().toISOString() })
         try { sessionStorage.removeItem(DRAFT_KEY) } catch { /* The result is not stored in sessionStorage. */ }
-        setLatestId(id)
+        setGeneration((current) => ({ ...current, saved, latestId: id }))
         setStage('complete')
-        onComplete(id)
       } catch (error) {
-        if (controller.signal.aborted) {
+        setGeneration((current) => ({ ...current, preview: {} }))
+        const cause = controller.signal.aborted ? controller.signal.reason : error
+        if (controller.signal.aborted && !(cause instanceof GenerationError)) {
           setStage('canceled')
         } else {
-          setFailure(error instanceof RoadmapRequestError ? error.code : 'unavailable')
+          setFailure(cause instanceof GenerationError ? cause.code : 'unavailable')
           setStage('error')
         }
       } finally {
+        window.clearTimeout(timeout)
         if (active.current === controller) active.current = null
       }
     })()
   }
 
   function toggle(entry: SavedRoadmap, nodeId: string) {
-    const current = updated.current.get(entry.id) ?? entry
-    const completed = current.completed.includes(nodeId) ? current.completed.filter((id) => id !== nodeId) : [...current.completed, nodeId]
-    void persist({ ...current, completed })
+    const { id } = entry
+    if (managed.current.has(id) || updated.current.get(id) === null) return
+    const current = updated.current.get(id) ?? entry
+    const changes = new Map(pendingProgress.current.get(id))
+    changes.set(nodeId, { done: !current.completed.includes(nodeId) })
+    pendingProgress.current.set(id, changes)
+    show(applyProgress(current, changes))
+    void queue(async () => {
+      const pending = pendingProgress.current.get(id)
+      const committing = new Map([...changes].filter(([node, change]) => pending?.get(node) === change))
+      if (!committing.size) return
+      try {
+        const saved = await updateRoadmap(id, (stored) => applyProgress(stored, committing), newUnsaved.current.has(id) ? current : undefined)
+        newUnsaved.current.delete(id)
+        const latest = pendingProgress.current.get(id)
+        for (const [node, change] of committing) {
+          if (latest?.get(node) === change) latest.delete(node)
+        }
+        if (latest?.size) return
+        pendingProgress.current.delete(id)
+        show(saved)
+        markSaved(id, true)
+      } catch {
+        if (pendingProgress.current.get(id) === changes) markSaved(id, false)
+      }
+    })
   }
 
+  async function manage(id: string, action: () => Promise<void>) {
+    if (managed.current.has(id) || updated.current.get(id) === null) return false
+    managed.current.add(id)
+    try {
+      await queue(action)
+      pendingProgress.current.delete(id)
+      newUnsaved.current.delete(id)
+      markSaved(id, true)
+      return true
+    } catch {
+      return false
+    } finally {
+      managed.current.delete(id)
+    }
+  }
+
+  function edit(entry: SavedRoadmap, change: (roadmap: Roadmap) => Roadmap) {
+    const { id } = entry
+    return manage(id, async () => {
+      const changes = pendingProgress.current.get(id)
+      const fallback = newUnsaved.current.has(id) ? updated.current.get(id) ?? entry : undefined
+      const saved = await updateRoadmap(id, (stored) => ({
+        ...(changes ? applyProgress(stored, changes) : stored),
+        roadmap: change(stored.roadmap),
+      }), fallback)
+      show(saved)
+    })
+  }
+
+  function remove(id: string) {
+    return manage(id, async () => {
+      await deleteRoadmap(id)
+      updated.current.set(id, null)
+      setEntries((current) => current.filter((entry) => entry.id !== id))
+      setGeneration((current) => current.latestId === id ? { preview: {} } : current)
+    })
+  }
+
+  const latestId = generation.latestId
   return {
-    topic, setTopic, generationTopic, stage, failure, loaded, readError, unsaved, latestId,
+    topic, setTopic, generationTopic, stage: stage === 'complete' && !latestId ? 'idle' as const : stage, failure, loaded, readError, unsaved, latestId,
     entries: [...entries].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
-    enabled: LOCAL_SITE, start, toggle,
+    generation, hasKey, setKey, start, toggle, edit, remove,
     cancel: () => active.current?.abort(),
   }
 }

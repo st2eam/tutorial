@@ -1,16 +1,7 @@
-import { describe, expect, it, vi } from 'vitest'
-import { readGenerationStream } from './client'
+import { describe, expect, it } from 'vitest'
 import { exampleRoadmap } from './fixtures'
 import { localCourseLinks } from './localCourses'
 import { RoadmapSchema, SavedRoadmapSchema } from './schema'
-
-function stream(chunks: string[]) {
-  return new ReadableStream<Uint8Array>({ start(controller) {
-    const encoder = new TextEncoder()
-    for (const chunk of chunks) controller.enqueue(encoder.encode(chunk))
-    controller.close()
-  } })
-}
 
 describe('saved route format', () => {
   it('validates a real route shaped like the map', () => {
@@ -46,23 +37,5 @@ describe('saved route format', () => {
     expect(localCourseLinks('尤克里里指弹天空之城').map(({ href }) => href)).toEqual(['#/song/castle-in-the-sky', '#/workshop/original-fingerstyle-practice'])
     expect(localCourseLinks('半音阶口琴').map(({ href }) => href)).toEqual(['#/guided-course/chromatic-harmonica-castle-in-the-sky'])
     expect(localCourseLinks('学前端')).toEqual([])
-  })
-})
-
-describe('generation event stream', () => {
-  const searching = '{"type":"searching"}\n'
-  const planning = '{"type":"planning"}\n'
-  const completion = JSON.stringify({ type: 'complete', roadmap: exampleRoadmap }) + '\n'
-
-  it('handles partial chunks and only returns a validated synthesis', async () => {
-    const onPhase = vi.fn()
-    await expect(readGenerationStream(stream([searching.slice(0, 10), searching.slice(10) + planning + completion.slice(0, 123), completion.slice(123)]), onPhase)).resolves.toEqual(exampleRoadmap)
-    expect(onPhase.mock.calls).toEqual([['searching'], ['planning']])
-  })
-
-  it('rejects no-search completion, invalid data and interrupted streams', async () => {
-    await expect(readGenerationStream(stream([completion]), vi.fn())).rejects.toMatchObject({ code: 'invalid_result' })
-    await expect(readGenerationStream(stream([searching, planning, '{"type":"complete","roadmap":{}}\n']), vi.fn())).rejects.toMatchObject({ code: 'invalid_result' })
-    await expect(readGenerationStream(stream([searching, planning]), vi.fn())).rejects.toMatchObject({ code: 'unavailable' })
   })
 })

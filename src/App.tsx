@@ -10,6 +10,7 @@ import { COURSE_SCORE_MANIFEST } from './data/score-manifest'
 import { ScorePlayer } from './components/ScorePlayer'
 import { InteractivePractice } from './components/InteractivePractice'
 import { findInteractiveCourse, INTERACTIVE_COURSES } from './data/interactive-course'
+import { COURSES_VISIBLE } from './courseVisibility'
 import { DeepSeekSettings } from './roadmap/DeepSeekSettings'
 import { RoadmapDetail, RoadmapGeneration, RoadmapHome } from './roadmap/RoadmapPages'
 import { useRoadmaps } from './roadmap/useRoadmaps'
@@ -27,10 +28,11 @@ const NAV_ITEMS = [
   { id: 'today', label: '继续学习', Icon: Home },
   { id: 'skills', label: '课程', Icon: BookOpen },
   { id: 'growth', label: '进度', Icon: Sprout },
-  { id: 'settings', label: '设置', Icon: Settings },
 ] as const
-
+const ROADMAP_NAV = [{ id: 'home', label: '学习路线', Icon: Home }] as const
+const SETTINGS_NAV = { id: 'settings', label: '设置', Icon: Settings } as const
 const COURSE_PAGES: Page[] = ['skills', 'skill', 'songs', 'song', 'score', 'lesson', 'workshop', 'guided-course']
+const HIDDEN_COURSE_PAGES: Page[] = [...COURSE_PAGES, 'today', 'practice', 'growth']
 
 function setPage(page: Page) {
   window.location.hash = `/${page}`
@@ -177,9 +179,9 @@ function SongCard({ song, progress, onClick, featured = false }: { song: Song; p
 
 function App() {
   const initialRoute = readRoute()
-  const [progress, setProgress] = useState<UserProgress>(() => loadProgress())
+  const [progress, setProgress] = useState<UserProgress>(COURSES_VISIBLE ? loadProgress : emptyProgress)
   const [page, setCurrentPage] = useState<Page>(initialRoute.page)
-  const [selectedSongId, setSelectedSongId] = useState<string | null>(() => ['song', 'score', 'lesson'].includes(initialRoute.page) ? initialRoute.id ?? null : findSong(loadProgress().activeCourseId)?.id ?? null)
+  const [selectedSongId, setSelectedSongId] = useState<string | null>(() => ['song', 'score', 'lesson'].includes(initialRoute.page) ? initialRoute.id ?? null : findSong(progress.activeCourseId)?.id ?? null)
   const [lessonStage, setLessonStage] = useState<number | undefined>(initialRoute.lessonStage)
   const [routeBar, setRouteBar] = useState<number | undefined>(initialRoute.bar)
   const [routeVisit, setRouteVisit] = useState<number>(initialRoute.visit ?? 1)
@@ -196,12 +198,14 @@ function App() {
   const [importMessage, setImportMessage] = useState('')
   const [online, setOnline] = useState(navigator.onLine)
   const [toast, setToast] = useState('')
+  const toastTimer = useRef<number>()
   const [updateReady, setUpdateReady] = useState(false)
   const importInput = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     const sync = () => {
       const route = readRoute()
+      if (route.hiddenCourse) window.history.replaceState(window.history.state, '', '#/')
       setCurrentPage(route.page)
       window.scrollTo(0, 0)
       setLessonStage(route.lessonStage)
@@ -213,6 +217,7 @@ function App() {
       if (route.page === 'workshop') setSelectedWorkshopId(route.id ?? null)
       setSelectedRoadmapId(route.page === 'roadmap' ? route.id : undefined)
     }
+    if (readRoute().hiddenCourse) sync()
     window.addEventListener('hashchange', sync)
     return () => window.removeEventListener('hashchange', sync)
   }, [])
@@ -248,7 +253,9 @@ function App() {
     }
   }, [])
 
-  useEffect(() => saveProgress(progress), [progress])
+  useEffect(() => {
+    if (COURSES_VISIBLE) saveProgress(progress)
+  }, [progress])
 
   const activeSong = findSong(progress.activeCourseId)
   const activeGuidedCourse = findGuidedCourse(progress.activeCourseId)
@@ -288,8 +295,13 @@ function App() {
     setFeedbackOpen(false)
     setPage('today')
     const message = value === 'easy' ? '这一步，已经稳稳拿下。' : value === 'hard' ? '已记下，下次先温习这一小步。' : '没关系，我们把这一步再拆小一点。'
+    notify(message)
+  }
+
+  function notify(message: string) {
+    window.clearTimeout(toastTimer.current)
     setToast(message)
-    window.setTimeout(() => setToast(''), 3200)
+    toastTimer.current = window.setTimeout(() => setToast(''), 3200)
   }
 
   function downloadProgress() {
@@ -344,10 +356,21 @@ function App() {
   }
 
   const isRoadmapPage = page === 'home' || page === 'generate' || page === 'roadmap'
-  const generationBusy = ['connecting', 'searching', 'planning', 'saving'].includes(roadmaps.stage)
-  const startGeneration = (topic: string) => roadmaps.start(topic, () => setPage('generate'), (id) => {
-    if (readRoute().page === 'generate') window.location.replace(`#/roadmap/${id}`)
-  })
+  const generationBusy = ['searching', 'planning', 'saving'].includes(roadmaps.stage)
+  const startGeneration = (topic: string) => {
+    if (!roadmaps.hasKey) return setPage('settings')
+    roadmaps.start(topic, () => setPage('generate'))
+  }
+
+  async function removeRoadmap(id: string) {
+    const removed = await roadmaps.remove(id)
+    const route = readRoute()
+    if (removed && route.page === 'roadmap' && route.id === id) {
+      window.location.replace('#/')
+      notify('已删除路线。')
+    }
+    return removed
+  }
 
   return <div className="app-shell">
     <header className="site-header"><div className="site-nav-wrap">
@@ -357,9 +380,15 @@ function App() {
     <main className={`site-main site-main--${isRoadmapPage ? 'routes' : 'course'}`} tabIndex={-1} ref={main}>
       <div className="main-column">
         {!isRoadmapPage && <header className="page-topline"><h1>{pageTitle(page, activeSong, selectedSong, selectedGuidedCourse, activeGuidedCourse, lessonStage, findSkill(selectedSkillId)?.title)}</h1></header>}
-        {page === 'home' && <RoadmapHome topic={roadmaps.topic} onTopic={roadmaps.setTopic} onStart={() => startGeneration(roadmaps.topic)} enabled={roadmaps.enabled} online={online} busy={generationBusy} entries={roadmaps.entries} readError={roadmaps.readError} hasStarted={hasStarted} />}
-        {page === 'generate' && <RoadmapGeneration topic={roadmaps.generationTopic} stage={roadmaps.stage} failure={roadmaps.failure} enabled={roadmaps.enabled} online={online} latestId={roadmaps.latestId} retry={() => startGeneration(roadmaps.generationTopic)} cancel={roadmaps.cancel} />}
-        {page === 'roadmap' && (selectedRoadmap ? <RoadmapDetail key={selectedRoadmap.id} entry={selectedRoadmap} online={online} unsaved={roadmaps.unsaved.includes(selectedRoadmap.id)} onToggle={(id) => roadmaps.toggle(selectedRoadmap, id)} />
+        {page === 'home' && <RoadmapHome topic={roadmaps.topic} onTopic={roadmaps.setTopic} onStart={() => startGeneration(roadmaps.topic)} hasKey={roadmaps.hasKey} online={online} busy={generationBusy} entries={roadmaps.entries} readError={roadmaps.readError} hasStarted={hasStarted} />}
+        {page === 'generate' && <RoadmapGeneration topic={roadmaps.generationTopic} stage={roadmaps.stage} generation={roadmaps.generation} failure={roadmaps.failure} hasKey={roadmaps.hasKey} online={online} latestId={roadmaps.latestId} retry={() => startGeneration(roadmaps.generationTopic)} cancel={roadmaps.cancel} />}
+        {page === 'roadmap' && (selectedRoadmap ? <RoadmapDetail key={selectedRoadmap.id} entry={selectedRoadmap} online={online}
+          unsaved={roadmaps.unsaved.includes(selectedRoadmap.id)} onToggle={(id) => roadmaps.toggle(selectedRoadmap, id)}
+          onEdit={async (change) => {
+            const saved = await roadmaps.edit(selectedRoadmap, change)
+            if (saved) notify('已保存修改。')
+            return saved
+          }} onDelete={() => removeRoadmap(selectedRoadmap.id)} />
           : <section className="generation-page"><a className="route-back" href="#/"><ArrowLeft size={16} /> 返回首页</a><h1 className="roadmap-heading">{!roadmaps.loaded ? '正在读取路线' : roadmaps.readError ? '无法读取路线' : '此浏览器中没有这条路线'}</h1></section>)}
 
         {page === 'today' && activeSong && activeSongProgress && task && <><TodayPage song={activeSong} item={activeSongProgress} task={task} onContinue={() => activeSongProgress.completedTaskIds.length >= activeSong.tasks.length ? setRoute('song', activeSong.id) : setPage('practice')} onSongs={() => setPage('skills')} /><InProgressList progress={progress} activeCourseId={activeSong.id} onSong={onSongCard} onGuided={onGuidedCourse} /></>}
@@ -382,7 +411,7 @@ function App() {
         {page === 'guided-course' && selectedGuidedCourse && <GuidedCoursePage course={selectedGuidedCourse} progress={progress} onStart={() => beginGuidedCourse(selectedGuidedCourse)} onPractice={() => { beginGuidedCourse(selectedGuidedCourse); setPage('practice') }} />}
         {page === 'guided-course' && !selectedGuidedCourse && <GuidedCoursesPage skill={findSkill(selectedSkillId)} onCourse={onGuidedCourse} />}
         {page === 'growth' && <GrowthPage progress={progress} completedSongs={completedSongs.length} masteredChords={masteredChords} />}
-        {page === 'settings' && <SettingsPage progress={progress} deepSeek={roadmaps.enabled ? <DeepSeekSettings online={online} /> : null} importInput={importInput} importMessage={importMessage} onImportMessage={setImportMessage} onExport={downloadProgress} onImport={importProgress} onClear={clearProgress} />}
+        {page === 'settings' && <SettingsPage progress={progress} deepSeek={<DeepSeekSettings hasKey={roadmaps.hasKey} onKey={roadmaps.setKey} />} importInput={importInput} importMessage={importMessage} onExport={downloadProgress} onImport={importProgress} onClear={clearProgress} />}
       </div>
     </main>
 
@@ -392,12 +421,13 @@ function App() {
   </div>
 }
 
-function readRoute(): { page: Page; id?: string; lessonStage?: number; bar?: number; visit?: number } {
+function readRoute(): { page: Page; id?: string; lessonStage?: number; bar?: number; visit?: number; hiddenCourse?: true } {
   const [routePath, rawQuery = ''] = window.location.hash.replace(/^#\/?/, '').split('?')
   const [rawPage, rawId, rawStage] = routePath.split('/')
-  const query = new URLSearchParams(rawQuery)
-  if (rawPage === 'songs') return { page: 'skill', id: 'ukulele' }
   const page = (PAGES as readonly string[]).includes(rawPage) ? rawPage as Page : 'home'
+  if (!COURSES_VISIBLE && HIDDEN_COURSE_PAGES.includes(page)) return { page: 'home', hiddenCourse: true }
+  if (page === 'songs') return { page: 'skill', id: 'ukulele' }
+  const query = new URLSearchParams(rawQuery)
   let id: string | undefined
   try { id = rawId ? decodeURIComponent(rawId) : undefined } catch { return { page: 'home' } }
   const parsedBar = Number(query.get('bar'))
@@ -417,9 +447,10 @@ function pageTitle(page: Page, active?: Song, selected?: Song, guided?: GuidedCo
 }
 
 function Navigation({ page }: { page: Page }) {
-  return <nav className="site-nav" aria-label="主导航">{NAV_ITEMS.map(({ id, label, Icon }) => {
+  const items = [...(COURSES_VISIBLE ? NAV_ITEMS : ROADMAP_NAV), SETTINGS_NAV]
+  return <nav className="site-nav" aria-label="主导航">{items.map(({ id, label, Icon }) => {
     const active = page === id || (id === 'today' && page === 'practice') || (id === 'skills' && COURSE_PAGES.includes(page))
-    return <a href={`#/${id}`} key={id} aria-current={active ? 'page' : undefined}><Icon size={18} strokeWidth={1.7} aria-hidden="true" /><span>{label}</span></a>
+    return <a href={id === 'home' ? '#/' : `#/${id}`} key={id} aria-current={active ? 'page' : undefined}><Icon size={18} strokeWidth={1.7} aria-hidden="true" /><span>{label}</span></a>
   })}</nav>
 }
 
@@ -668,8 +699,9 @@ function StatCard({ label, value, unit, detail, icon }: { label: string; value: 
   return <div className="stat-card"><span className="stat-icon">{icon}</span><span className="stat-label">{label}</span><div className="stat-value">{value}<small>{unit}</small></div><span className="stat-detail">{detail}</span></div>
 }
 
-function SettingsPage({ progress, deepSeek, importInput, importMessage, onImportMessage, onExport, onImport, onClear }: { progress: UserProgress; deepSeek: ReactNode; importInput: React.RefObject<HTMLInputElement>; importMessage: string; onImportMessage: (message: string) => void; onExport: () => void; onImport: (file?: File) => void; onClear: () => void }) {
+function SettingsPage({ progress, deepSeek, importInput, importMessage, onExport, onImport, onClear }: { progress: UserProgress; deepSeek: ReactNode; importInput: React.RefObject<HTMLInputElement>; importMessage: string; onExport: () => void; onImport: (file?: File) => void; onClear: () => void }) {
   const [installPrompt, setInstallPrompt] = useState<Event | null>(null)
+  const [installHint, setInstallHint] = useState('')
   useEffect(() => {
     const listener = (event: Event) => { event.preventDefault(); setInstallPrompt(event) }
     window.addEventListener('beforeinstallprompt', listener)
@@ -682,19 +714,22 @@ function SettingsPage({ progress, deepSeek, importInput, importMessage, onImport
   }
   return <div className="page-content settings-page">
     {deepSeek}
-    <p className="course-intro">此浏览器有 {progress.history.length} 次课程练习记录。课程备份不包含生成路线，路线可在详情中下载。</p>
-    <div className="settings-group"><span className="settings-group-title">数据与备份</span>
-      <button className="settings-row" type="button" onClick={onExport}><span className="settings-row-icon"><Download size={18} /></span><span className="settings-row-copy"><strong>导出学习进度</strong><small>保存为 JSON 备份文件</small></span><ChevronRight size={17} /></button>
-      <button className="settings-row" type="button" onClick={() => importInput.current?.click()}><span className="settings-row-icon"><Upload size={18} /></span><span className="settings-row-copy"><strong>导入学习进度</strong><small>从另一台设备恢复备份</small></span><ChevronRight size={17} /></button>
-      <input ref={importInput} className="visually-hidden" type="file" accept="application/json,.json" aria-label="选择拾艺学习进度备份文件" onChange={(event) => { void onImport(event.target.files?.[0]); event.currentTarget.value = '' }} />
-      {importMessage && <p className="import-message" role="status">{importMessage}</p>}
-      <button className="settings-row settings-row--danger" type="button" onClick={onClear}><span className="settings-row-icon"><RotateCcw size={18} /></span><span className="settings-row-copy"><strong>清空课程进度</strong><small>操作无法撤销，建议先导出备份</small></span><ChevronRight size={17} /></button>
-    </div>
+    {COURSES_VISIBLE && <>
+      <p className="course-intro">此浏览器有 {progress.history.length} 次课程练习记录。课程备份不包含生成路线，路线可在详情中下载。</p>
+      <div className="settings-group"><span className="settings-group-title">数据与备份</span>
+        <button className="settings-row" type="button" onClick={onExport}><span className="settings-row-icon"><Download size={18} /></span><span className="settings-row-copy"><strong>导出学习进度</strong><small>保存为 JSON 备份文件</small></span><ChevronRight size={17} /></button>
+        <button className="settings-row" type="button" onClick={() => importInput.current?.click()}><span className="settings-row-icon"><Upload size={18} /></span><span className="settings-row-copy"><strong>导入学习进度</strong><small>从另一台设备恢复备份</small></span><ChevronRight size={17} /></button>
+        <input ref={importInput} className="visually-hidden" type="file" accept="application/json,.json" aria-label="选择拾艺学习进度备份文件" onChange={(event) => { void onImport(event.target.files?.[0]); event.currentTarget.value = '' }} />
+        {importMessage && <p className="import-message" role="status">{importMessage}</p>}
+        <button className="settings-row settings-row--danger" type="button" onClick={onClear}><span className="settings-row-icon"><RotateCcw size={18} /></span><span className="settings-row-copy"><strong>清空课程进度</strong><small>操作无法撤销，建议先导出备份</small></span><ChevronRight size={17} /></button>
+      </div>
+    </>}
     <div className="settings-group"><span className="settings-group-title">使用体验</span>
-      <div className="settings-row settings-row--static"><span className="settings-row-icon"><Volume2 size={18} /></span><span className="settings-row-copy"><strong>离线学习</strong><small>课程和节拍器可在首次打开后离线使用</small></span><span className="settings-value-pill">已开启</span></div>
-      <button className="settings-row" type="button" onClick={() => { if (installPrompt) void install(); else onImportMessage('在浏览器菜单中选择“添加到主屏幕”，即可像 App 一样打开。') }}><span className="settings-row-icon"><Download size={18} /></span><span className="settings-row-copy"><strong>添加到主屏幕</strong><small>把拾艺放到桌面，学习时更方便</small></span><ChevronRight size={17} /></button>
+      <div className="settings-row settings-row--static"><span className="settings-row-icon"><BookOpen size={18} /></span><span className="settings-row-copy"><strong>离线学习</strong><small>已保存的路线可离线查看</small></span><span className="settings-value-pill">已开启</span></div>
+      <button className="settings-row" type="button" onClick={() => { if (installPrompt) void install(); else setInstallHint('在浏览器菜单中选择“添加到主屏幕”，即可像 App 一样打开。') }}><span className="settings-row-icon"><Download size={18} /></span><span className="settings-row-copy"><strong>添加到主屏幕</strong><small>把拾艺放到桌面，学习时更方便</small></span><ChevronRight size={17} /></button>
+      {installHint && <p className="import-message" role="status">{installHint}</p>}
     </div>
-    <div className="settings-about"><Brand /><p>课程中的图示和练习说明为拾艺自制，未收录完整歌词或原唱录音。听歌请前往官方音乐平台。</p><span>拾艺 v0.2 · 技能学习手册</span></div>
+    <div className="settings-about"><Brand />{COURSES_VISIBLE && <p>课程中的图示和练习说明为拾艺自制，未收录完整歌词或原唱录音。听歌请前往官方音乐平台。</p>}<span>拾艺 v0.2 · 技能学习手册</span></div>
   </div>
 }
 

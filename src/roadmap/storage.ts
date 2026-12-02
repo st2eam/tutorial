@@ -47,6 +47,41 @@ export async function saveRoadmap(entry: SavedRoadmap): Promise<void> {
   await transaction('readwrite', (store) => store.put(SavedRoadmapSchema.parse(entry)))
 }
 
+export async function updateRoadmap(
+  id: string,
+  change: (entry: SavedRoadmap) => SavedRoadmap,
+  fallback?: SavedRoadmap,
+): Promise<SavedRoadmap> {
+  const database = await openDatabase()
+  try {
+    return await new Promise<SavedRoadmap>((resolve, reject) => {
+      const tx = database.transaction(STORE, 'readwrite')
+      const store = tx.objectStore(STORE)
+      const lookup = store.get(id)
+      let saved: SavedRoadmap
+      let error: unknown
+      lookup.onsuccess = () => {
+        try {
+          const previous = SavedRoadmapSchema.parse(lookup.result ?? fallback)
+          saved = SavedRoadmapSchema.parse(change(previous))
+          store.put(saved)
+        } catch (cause) {
+          error = cause
+          tx.abort()
+        }
+      }
+      tx.oncomplete = () => resolve(saved)
+      tx.onabort = () => reject(error ?? tx.error)
+    })
+  } finally {
+    database.close()
+  }
+}
+
+export async function deleteRoadmap(id: string): Promise<void> {
+  await transaction('readwrite', (store) => store.delete(id))
+}
+
 export function downloadRoadmap(entry: SavedRoadmap) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(entry, null, 2)], { type: 'application/json' }))
   const link = document.createElement('a')

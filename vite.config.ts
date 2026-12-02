@@ -1,17 +1,19 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { alphaTab } from '@coderline/alphatab-vite'
-import { API_PORT, GENERATE_PATH, LOCAL_HOST, PREVIEW_PORT, WEB_PORT } from './server/settings.ts'
-import { CREDENTIALS_PATH } from './src/roadmap/credentials.ts'
-
-const proxy = Object.fromEntries([GENERATE_PATH, CREDENTIALS_PATH].map((path) => [
-  path, { target: `http://${LOCAL_HOST}:${API_PORT}`, changeOrigin: true },
-]))
 
 export default defineConfig({
-  plugins: [react(), alphaTab()],
+  plugins: [react(), alphaTab(), {
+    name: 'production-connect-policy',
+    apply: 'build',
+    transformIndexHtml: () => [{
+      tag: 'meta',
+      attrs: { 'http-equiv': 'Content-Security-Policy', content: "connect-src 'self' https://api.deepseek.com" },
+      injectTo: 'head-prepend',
+    }],
+  }],
   base: './',
-  server: { host: LOCAL_HOST, port: WEB_PORT, strictPort: true, proxy },
-  preview: { host: LOCAL_HOST, port: PREVIEW_PORT, strictPort: true, proxy },
+  server: { host: '127.0.0.1', port: 5173, strictPort: true },
+  preview: { host: '127.0.0.1', port: 4173, strictPort: true },
   build: { manifest: 'vite-manifest.json' },
 })

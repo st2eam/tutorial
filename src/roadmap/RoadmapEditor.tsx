@@ -1,0 +1,101 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { RoadmapDraftSchema, RoadmapNodeSchema, type Roadmap, type RoadmapNode } from './schema'
+
+export type RoadmapEditorAction = { kind: 'route' | 'delete' } | { kind: 'node'; node: RoadmapNode }
+
+const routeFields = RoadmapDraftSchema.shape
+const stageTitle = routeFields.stages.element.shape.title
+const nodeFields = RoadmapNodeSchema.shape
+
+export function RoadmapEditor({ action, roadmap, onClose, onEdit, onDelete }: {
+  action: RoadmapEditorAction; roadmap: Roadmap; onClose: () => void;
+  onEdit: (change: (roadmap: Roadmap) => Roadmap) => Promise<boolean>; onDelete: () => Promise<boolean>;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const saving = useRef(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [baseline] = useState(roadmap)
+  const deleting = action.kind === 'delete'
+  const node = action.kind === 'node' ? action.node : undefined
+  const title = deleting ? '删除路线？' : node ? '编辑节点' : '编辑路线'
+  const fields = deleting ? [] : node ? [
+    { name: 'title', label: '节点名称', value: node.title, limit: nodeFields.title.maxLength },
+    { name: 'outcome', label: '学习成果', value: node.outcome, limit: nodeFields.outcome.maxLength, multiline: true },
+    { name: 'exercise', label: '练习', value: node.exercise, limit: nodeFields.exercise.maxLength, multiline: true },
+    { name: 'success', label: '完成标准', value: node.success, limit: nodeFields.success.maxLength, multiline: true },
+    { name: 'review', label: '复习', value: node.review, limit: nodeFields.review.maxLength, multiline: true },
+  ] : [
+    { name: 'title', label: '路线名称', value: baseline.title, limit: routeFields.title.maxLength },
+    { name: 'goal', label: '学习目标', value: baseline.goal, limit: routeFields.goal.maxLength, multiline: true },
+    ...baseline.stages.map((stage, index) => ({ name: `stage-${stage.id}`, label: `第 ${index + 1} 阶段名称`, value: stage.title, limit: stageTitle.maxLength })),
+  ]
+
+  useEffect(() => { dialog.current?.showModal() }, [])
+
+  function close() {
+    dialog.current?.close()
+    onClose()
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (saving.current) return
+    const form = new FormData(event.currentTarget)
+    const values = fields.map(({ name, value }) => ({ name, previous: value, value: String(form.get(name) ?? '').trim() }))
+    if (values.some(({ value }) => !value)) {
+      setError('请填写所有字段。')
+      return
+    }
+    const changes = Object.fromEntries(values.filter(({ previous, value }) => previous !== value).map(({ name, value }) => [name, value]))
+    saving.current = true
+    setBusy(true)
+    setError('')
+    const success = deleting ? await onDelete() : await onEdit((stored) => {
+      if (node) return {
+        ...stored,
+        stages: stored.stages.map((stage) => ({
+          ...stage, nodes: stage.nodes.map((item) => item.id === node.id ? { ...item, ...changes } : item),
+        })),
+      }
+      return {
+        ...stored,
+        title: changes.title ?? stored.title,
+        goal: changes.goal ?? stored.goal,
+        stages: stored.stages.map((stage) => ({ ...stage, title: changes[`stage-${stage.id}`] ?? stage.title })),
+      }
+    })
+    if (success) {
+      close()
+      return
+    }
+    saving.current = false
+    setBusy(false)
+    setError(deleting ? '未能删除路线，请重试。' : '未能保存修改，请重试。')
+  }
+
+  return <dialog ref={dialog} className="roadmap-editor" aria-labelledby="roadmap-editor-title" aria-describedby={deleting ? 'roadmap-delete-description' : undefined}
+    onCancel={(event) => {
+      event.preventDefault()
+      if (!saving.current) close()
+    }}>
+    <h2 id="roadmap-editor-title">{title}</h2>
+    {deleting && <p id="roadmap-delete-description">「{roadmap.title}」及其学习进度将从此浏览器删除，操作无法撤销。</p>}
+    <form onSubmit={(event) => void submit(event)}>
+      {!deleting && <fieldset className="roadmap-editor-fields" disabled={busy} aria-label={title}>
+        {fields.map(({ name, label, value, limit, multiline }, index) => <label key={name}>
+          <span>{label}</span>
+          {multiline ? <textarea name={name} defaultValue={value} maxLength={limit ?? undefined} rows={3} required />
+            : <input name={name} defaultValue={value} maxLength={limit ?? undefined} required autoFocus={index === 0} />}
+        </label>)}
+      </fieldset>}
+      {error && <p className="roadmap-editor-error" role="alert">{error}</p>}
+      <div className="roadmap-editor-actions">
+        <button className="button button--plain" type="button" disabled={busy} autoFocus={deleting} onClick={close}>取消</button>
+        <button className={`button ${deleting ? 'roadmap-delete-confirm' : 'button--primary'}`} type="submit" disabled={busy}>
+          {deleting ? busy ? '正在删除…' : '删除路线' : busy ? '正在保存…' : '保存修改'}
+        </button>
+      </div>
+    </form>
+  </dialog>
+}

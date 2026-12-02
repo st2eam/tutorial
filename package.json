@@ -5,14 +5,13 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "dev:api": "node --env-file-if-exists=.env server/index.ts",
     "build": "tsc -b && vite build",
-    "build:local": "tsc -b && vite build --mode local-preview",
-    "test": "vitest run",
+    "test": "vitest run src",
     "preview": "vite preview"
   },
   "dependencies": {
     "@coderline/alphatab": "^1.8.4",
+    "@streamparser/json": "^0.0.26",
     "lucide-react": "^0.468.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
