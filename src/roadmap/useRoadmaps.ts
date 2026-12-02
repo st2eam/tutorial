@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { requestRoadmap, type SearchSummary } from './client'
+import { DeepSeekKeySchema } from './credentials'
 import { previewKey, summarizeNode, type RoadmapPreview } from './deepSeekStream'
 import { deleteRoadmap, loadRoadmaps, saveRoadmap, updateRoadmap } from './storage'
 import { GenerationError, TopicSchema, type GenerationFailure, type Roadmap, type SavedRoadmap } from './schema'
 
 const DRAFT_KEY = 'shiyi.roadmap.draft'
+const DEEPSEEK_STORAGE_KEY = 'shiyi.roadmap.deepseek-key'
 export type GenerationStage = 'idle' | 'searching' | 'planning' | 'saving' | 'error' | 'canceled' | 'complete'
 export type GenerationProgress = {
   search?: SearchSummary
@@ -29,6 +31,15 @@ function getDraft() {
   try { return sessionStorage.getItem(DRAFT_KEY) ?? '' } catch { return '' }
 }
 
+function loadKey() {
+  try {
+    const key = DeepSeekKeySchema.safeParse(localStorage.getItem(DEEPSEEK_STORAGE_KEY))
+    return key.success ? key.data : undefined
+  } catch {
+    return undefined
+  }
+}
+
 export function useRoadmaps() {
   const [topic, setTopic] = useState(getDraft)
   const [generationTopic, setGenerationTopic] = useState(getDraft)
@@ -39,19 +50,32 @@ export function useRoadmaps() {
   const [readError, setReadError] = useState(false)
   const [unsaved, setUnsaved] = useState<string[]>([])
   const [generation, setGeneration] = useState<GenerationProgress>({ preview: {} })
-  const [hasKey, setHasKey] = useState(false)
-  const key = useRef<string>()
+  const [apiKey, setApiKey] = useState(loadKey)
   const active = useRef<AbortController | null>(null)
-
-  function setKey(next?: string) {
-    key.current = next
-    setHasKey(Boolean(next))
-  }
   const updated = useRef(new Map<string, SavedRoadmap | null>())
   const writes = useRef(Promise.resolve())
   const newUnsaved = useRef(new Set<string>())
   const managed = useRef(new Set<string>())
   const pendingProgress = useRef(new Map<string, ProgressChanges>())
+
+  function setKey(next?: string) {
+    try {
+      if (next) localStorage.setItem(DEEPSEEK_STORAGE_KEY, next)
+      else localStorage.removeItem(DEEPSEEK_STORAGE_KEY)
+    } catch {
+      return false
+    }
+    setApiKey(next)
+    return true
+  }
+
+  useEffect(() => {
+    function syncKey(event: StorageEvent) {
+      if (event.storageArea === localStorage && (event.key === DEEPSEEK_STORAGE_KEY || event.key === null)) setApiKey(loadKey())
+    }
+    window.addEventListener('storage', syncKey)
+    return () => window.removeEventListener('storage', syncKey)
+  }, [])
 
   useEffect(() => {
     let live = true
@@ -93,7 +117,6 @@ export function useRoadmaps() {
 
   function start(target: string, goToGeneration: () => void) {
     const input = TopicSchema.safeParse(target)
-    const apiKey = key.current
     if (active.current || !input.success || !apiKey || !navigator.onLine) return
     const controller = new AbortController()
     active.current = controller
@@ -222,7 +245,7 @@ export function useRoadmaps() {
   return {
     topic, setTopic, generationTopic, stage: stage === 'complete' && !latestId ? 'idle' as const : stage, failure, loaded, readError, unsaved, latestId,
     entries: [...entries].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
-    generation, hasKey, setKey, start, toggle, edit, remove,
+    generation, hasKey: Boolean(apiKey), setKey, start, toggle, edit, remove,
     cancel: () => active.current?.abort(),
   }
 }
