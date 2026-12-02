@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { ArrowLeft, ArrowRight, AudioLines, BookOpen, Pause, Play, RotateCcw, Volume2 } from 'lucide-react'
 import type { AlphaTabApi as AlphaTabApiType } from '@coderline/alphatab'
+import { Button } from '../beui/Button'
+import { Switch } from '../beui/components/motion/switch'
 import type { LessonTask, Song } from '../data/course'
 import { COURSE_SCORE_MANIFEST } from '../data/score-manifest'
 import { getCastleLessonStagesForBar, getRouteBars, getTaskRouteIndexes, getTaskScoreBars, makeScorePages } from '../data/score-mapping'
@@ -548,11 +550,11 @@ export function ScorePlayer({ song, task, bpm, simplified, standalone = false, c
   }
   const playbackControls = <>
     <div className={`score-player-controls ${continuous ? 'score-player-controls--continuous' : ''}`}>
-      <button className="button button--quiet" type="button" onClick={togglePlayback} disabled={!ready} aria-label={playing ? '暂停试听' : continuous ? '试听完整曲谱' : autoFollow ? '试听当前页并自动跟谱' : '试听当前页'}>
+      <Button className="button button--quiet" type="button" onClick={togglePlayback} disabled={!ready} aria-label={playing ? '暂停试听' : continuous ? '试听完整曲谱' : autoFollow ? '试听当前页并自动跟谱' : '试听当前页'}>
         {playing ? <Pause size={16} /> : <Play size={16} />}{playing ? '暂停试听' : '试听'}
-      </button>
+      </Button>
       {continuous && <label className="score-jump-control">跳到小节<select aria-label="跳到演奏位置" value={jumpRouteIndex} onChange={(event) => jumpToMeasure(Number(event.target.value))}>{routeBars.map((bar, index) => <option key={`${bar}-${index}`} value={index}>{occurrenceLabel(routeBars, index)}</option>)}</select></label>}
-      <label className="score-auto-follow"><input type="checkbox" checked={autoFollow} onChange={toggleAutoFollow} />{continuous ? '播放时跟随当前小节' : '播放时自动翻页'}</label>
+      <Switch className="score-auto-follow" checked={autoFollow} onCheckedChange={toggleAutoFollow} label={continuous ? '播放时跟随当前小节' : '播放时自动翻页'} />
       <label className="score-speed-control">速度
         <select aria-label="试听速度" value={speed} onChange={(event) => setSpeed(Number(event.target.value))}>
           {[0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.25, 1.5].map((value) => <option key={value} value={value}>{Math.round(value * 100)}%</option>)}
@@ -564,9 +566,9 @@ export function ScorePlayer({ song, task, bpm, simplified, standalone = false, c
       <summary><AudioLines size={16} />练习设置</summary>
       <div className="score-settings-grid">
         <label className="score-setting-volume"><span><Volume2 size={15} />音量 <b>{Math.round(volume * 100)}%</b></span><input type="range" min="0" max="1" step="0.01" value={volume} onChange={(event) => setVolume(Number(event.target.value))} aria-label="试听音量" /></label>
-        <label className="score-setting-check"><input type="checkbox" checked={metronomeEnabled} onChange={(event) => setMetronomeEnabled(event.target.checked)} />节拍器</label>
-        <label className="score-setting-check"><input type="checkbox" checked={countInEnabled} onChange={(event) => setCountInEnabled(event.target.checked)} />开始前预备拍</label>
-        <label className="score-setting-check score-setting-loop"><input type="checkbox" checked={loopRangeEnabled} onChange={toggleLoopRange} />循环小节区间</label>
+        <Switch className="score-setting-check" checked={metronomeEnabled} onCheckedChange={setMetronomeEnabled} label="节拍器" />
+        <Switch className="score-setting-check" checked={countInEnabled} onCheckedChange={setCountInEnabled} label="开始前预备拍" />
+        <Switch className="score-setting-check score-setting-loop" checked={loopRangeEnabled} onCheckedChange={toggleLoopRange} label="循环小节区间" />
         <label className="score-range-select">从小节
           <select value={Math.min(loopStartIndex, lastLoopIndex)} onChange={(event) => updateLoopStart(Number(event.target.value))} aria-label="循环起始小节">
             {loopBars.map((bar, index) => <option key={`${bar}-${index}`} value={index}>{occurrenceLabel(loopBars, index)}</option>)}
@@ -580,13 +582,13 @@ export function ScorePlayer({ song, task, bpm, simplified, standalone = false, c
             })}
           </select>
         </label>
-        <button className="score-range-current" type="button" onClick={setLoopToCurrentPage}>循环本页</button>
+        <Button className="score-range-current" type="button" onClick={setLoopToCurrentPage}>循环本页</Button>
         <div className="score-setting-soundfont">
           <div><strong>弹奏音色</strong><span role="status">{soundFontLoading ? '正在载入音色…' : soundFontMessage}</span></div>
           <label className="score-font-import">导入 SF2/SF3
             <input type="file" accept=".sf2,.sf3,audio/x-soundfont" disabled={!ready || soundFontLoading} onChange={(event) => { void loadCustomSoundFont(event.target.files?.[0]); event.currentTarget.value = '' }} />
           </label>
-          {customSoundFontName && <button className="score-font-reset" type="button" disabled={soundFontLoading} onClick={restoreDefaultSoundFont}><RotateCcw size={14} />恢复内置音色</button>}
+          {customSoundFontName && <Button className="score-font-reset" type="button" disabled={soundFontLoading} onClick={restoreDefaultSoundFont}><RotateCcw size={14} />恢复内置音色</Button>}
           {soundFontError && <span className="score-font-error" role="alert">{soundFontError}</span>}
         </div>
       </div>
@@ -600,10 +602,10 @@ export function ScorePlayer({ song, task, bpm, simplified, standalone = false, c
     <p className="score-review-note">{manifest.sourceStatus}。谱面来源只用于核对与署名，练习可在本站完成。</p>
     <div className="score-player-toolbar" role="group" aria-label="曲谱显示方式">
       {!standalone && <>
-        <button className={mode === 'task' ? 'is-active' : ''} type="button" onClick={() => { stopPlayback(); setMode('task') }}><BookOpen size={15} />本步练习</button>
-        <button className={mode === 'complete' ? 'is-active' : ''} type="button" onClick={() => { stopPlayback(); setMode('complete') }}>完整谱</button>
+        <Button className={mode === 'task' ? 'is-active' : ''} type="button" onClick={() => { stopPlayback(); setMode('task') }}><BookOpen size={15} />本步练习</Button>
+        <Button className={mode === 'complete' ? 'is-active' : ''} type="button" onClick={() => { stopPlayback(); setMode('complete') }}>完整谱</Button>
       </>}
-      <label className="score-staff-toggle"><input type="checkbox" checked={staffMode === 'scoreTab'} onChange={(event) => setStaffMode(event.target.checked ? 'scoreTab' : 'tab')} />同时显示五线谱</label>
+      <Switch className="score-staff-toggle" checked={staffMode === 'scoreTab'} onCheckedChange={checked => setStaffMode(checked ? 'scoreTab' : 'tab')} label="同时显示五线谱" />
     </div>
     {continuous && playbackControls}
     <div className={`score-player-viewport ${continuous ? 'score-player-viewport--continuous' : ''}`} ref={viewportRef}>
@@ -615,7 +617,7 @@ export function ScorePlayer({ song, task, bpm, simplified, standalone = false, c
           const visit = Math.max(1, indexes.indexOf(routeIndex) + 1)
           const isPlayingHere = playing && followBar === target.bar
           const isSelectedHere = selectedBar === target.bar
-          return <button
+          return <Button
             key={target.bar}
             className={`score-measure-hit ${isPlayingHere ? 'is-playing' : ''} ${isSelectedHere ? 'is-selected' : ''}`}
             style={{ left: target.left, top: target.top, width: target.width, height: target.height }}
@@ -632,7 +634,7 @@ export function ScorePlayer({ song, task, bpm, simplified, standalone = false, c
     </div>
     {measureMenu && <div className="score-measure-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setMeasureMenu(null) }}>
       <section className="score-measure-menu" role="dialog" aria-modal="true" aria-labelledby="score-measure-menu-title" ref={measureMenuRef} tabIndex={-1} onKeyDown={handleMeasureMenuKeyDown}>
-        <button className="score-measure-menu-close" type="button" aria-label="关闭小节操作" onClick={() => setMeasureMenu(null)}>×</button>
+        <Button className="score-measure-menu-close" type="button" aria-label="关闭小节操作" onClick={() => setMeasureMenu(null)}>×</Button>
         <span className="eyebrow">谱面操作</span>
         <h3 id="score-measure-menu-title">第 {measureMenu.bar} 小节{routeBars.filter((bar) => bar === measureMenu.bar).length > 1 ? ` · 第 ${measureMenu.visit} 次` : ''}</h3>
         {routeBars.filter((bar) => bar === measureMenu.bar).length > 1 && <label className="score-measure-visit">演奏位置
@@ -640,19 +642,19 @@ export function ScorePlayer({ song, task, bpm, simplified, standalone = false, c
             {routeBars.flatMap((bar, index) => bar === measureMenu.bar ? [index] : []).map((routeIndex, index) => <option value={routeIndex} key={routeIndex}>第 {index + 1} 次演奏</option>)}
           </select>
         </label>}
-        <button className="button button--primary score-measure-action" type="button" ref={firstMeasureActionRef} disabled={!ready} onClick={playSingleMeasure}><Play size={16} />播放本小节一次</button>
+        <Button className="button button--primary score-measure-action" type="button" ref={firstMeasureActionRef} disabled={!ready} onClick={playSingleMeasure}><Play size={16} />播放本小节一次</Button>
         <div className="score-measure-lessons"><span className="eyebrow">对应教程</span>
-          {getCastleLessonStagesForBar(measureMenu.bar).map((lessonStage) => <button className="button button--secondary score-measure-action" type="button" key={lessonStage} onClick={() => { onOpenLesson?.(lessonStage, measureMenu.bar, measureMenu.visit); setMeasureMenu(null) }}>
+          {getCastleLessonStagesForBar(measureMenu.bar).map((lessonStage) => <Button className="button button--secondary score-measure-action" type="button" key={lessonStage} onClick={() => { onOpenLesson?.(lessonStage, measureMenu.bar, measureMenu.visit); setMeasureMenu(null) }}>
             <BookOpen size={15} />阶段 {lessonStage}：{song.tasks[lessonStage - 1]?.stageName}
-          </button>)}
+          </Button>)}
           {!getCastleLessonStagesForBar(measureMenu.bar).length && <p>这个小节没有单独对应的阶段教程，可从“继续分段练习”进入全曲练习。</p>}
         </div>
       </section>
     </div>}
     {!continuous && <div className="practice-score-controls">
-      <button className="button button--secondary" type="button" onClick={() => setPage(activePage - 1)} disabled={activePage === 0}><ArrowLeft size={15} />上一页</button>
+      <Button className="button button--secondary" type="button" onClick={() => setPage(activePage - 1)} disabled={activePage === 0}><ArrowLeft size={15} />上一页</Button>
       <span className="score-page-count" aria-live="polite">{mode === 'complete' ? `第 ${pageFirst}${pageFirst === pageLast ? '' : `–${pageLast}`} 小节 · ` : ''}第 ${activePage + 1} / {pages.length} 页</span>
-      <button className="button button--secondary" type="button" onClick={() => setPage(activePage + 1)} disabled={activePage >= pages.length - 1}>下一页<ArrowRight size={15} /></button>
+      <Button className="button button--secondary" type="button" onClick={() => setPage(activePage + 1)} disabled={activePage >= pages.length - 1}>下一页<ArrowRight size={15} /></Button>
     </div>}
     {!continuous && playbackControls}
     <div className="score-player-legend"><span>左手 1 食指 · 2 中指 · 3 无名指 · 4 小指</span><span>自选音色只在本机内存中载入</span></div>

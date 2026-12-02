@@ -1,0 +1,21 @@
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+@theme inline {
+  --color-background: var(--paper);
+  --color-foreground: var(--ink);
+  --color-primary: var(--primary);
+  --color-primary-foreground: #fffdf8;
+  --color-card: var(--surface);
+  --color-muted: var(--primary-soft);
+  --color-muted-foreground: var(--muted);
+  --color-border: var(--line);
+  --color-ring: var(--primary);
+  --color-destructive: #b42318;
+  --color-success: oklch(70% 0.18 155);
+}
+
+.beui-control--secondary, .beui-control--outline { color: var(--ink); }
+.beui-control--ghost { color: var(--muted); }
+button.beui-control--primary, a.beui-control--primary { color: #fffdf8; }
+button.beui-control--primary { border: 1px solid transparent; }

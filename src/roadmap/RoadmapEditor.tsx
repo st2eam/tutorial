@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { Button } from '../beui/Button'
+import { Input } from '../beui/components/motion/input'
 import { RoadmapDraftSchema, RoadmapNodeSchema, type Roadmap, type RoadmapNode } from './schema'
 
 export type RoadmapEditorAction = { kind: 'route' | 'delete' } | { kind: 'node'; node: RoadmapNode }
@@ -83,18 +85,16 @@ export function RoadmapEditor({ action, roadmap, onClose, onEdit, onDelete }: {
     {deleting && <p id="roadmap-delete-description">「{roadmap.title}」及其学习进度将从此浏览器删除，操作无法撤销。</p>}
     <form onSubmit={(event) => void submit(event)}>
       {!deleting && <fieldset className="roadmap-editor-fields" disabled={busy} aria-label={title}>
-        {fields.map(({ name, label, value, limit, multiline }, index) => <label key={name}>
-          <span>{label}</span>
-          {multiline ? <textarea name={name} defaultValue={value} maxLength={limit ?? undefined} rows={3} required />
-            : <input name={name} defaultValue={value} maxLength={limit ?? undefined} required autoFocus={index === 0} />}
-        </label>)}
+        {fields.map(({ name, label, value, limit, multiline }, index) => multiline
+          ? <label key={name}><span>{label}</span><textarea name={name} defaultValue={value} maxLength={limit ?? undefined} rows={3} required /></label>
+          : <Input key={name} label={label} name={name} defaultValue={value} maxLength={limit ?? undefined} required autoFocus={index === 0} classNames={{ input: 'roadmap-editor-input' }} />)}
       </fieldset>}
       {error && <p className="roadmap-editor-error" role="alert">{error}</p>}
       <div className="roadmap-editor-actions">
-        <button className="button button--plain" type="button" disabled={busy} autoFocus={deleting} onClick={close}>取消</button>
-        <button className={`button ${deleting ? 'roadmap-delete-confirm' : 'button--primary'}`} type="submit" disabled={busy}>
+        <Button className="button button--plain" type="button" disabled={busy} autoFocus={deleting} onClick={close}>取消</Button>
+        <Button className={`button ${deleting ? 'roadmap-delete-confirm' : 'button--primary'}`} type="submit" disabled={busy}>
           {deleting ? busy ? '正在删除…' : '删除路线' : busy ? '正在保存…' : '保存修改'}
-        </button>
+        </Button>
       </div>
     </form>
   </dialog>

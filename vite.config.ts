@@ -1,9 +1,10 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { alphaTab } from '@coderline/alphatab-vite'
+import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig({
-  plugins: [react(), alphaTab(), {
+  plugins: [react(), tailwindcss(), alphaTab(), {
     name: 'production-connect-policy',
     apply: 'build',
     transformIndexHtml: () => [{

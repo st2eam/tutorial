@@ -1,10 +1,13 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { ArrowUpRight } from 'lucide-react'
+import { Button } from '../beui/Button'
+import { Input } from '../beui/components/motion/input'
 import { API_KEY_LIMIT, DeepSeekKeySchema } from './credentials'
 
 export function DeepSeekSettings({ hasKey, onKey }: { hasKey: boolean; onKey: (key?: string) => boolean }) {
   const input = useRef<HTMLInputElement>(null)
   const [error, setError] = useState('')
+  const [keyValue, setKeyValue] = useState('')
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -19,7 +22,7 @@ export function DeepSeekSettings({ hasKey, onKey }: { hasKey: boolean; onKey: (k
       setError('无法保存密钥，请检查浏览器是否允许本站存储数据。')
       return
     }
-    input.current.value = ''
+    setKeyValue('')
     setError('')
   }
 
@@ -41,9 +44,9 @@ export function DeepSeekSettings({ hasKey, onKey }: { hasKey: boolean; onKey: (k
     <form method="post" autoComplete="off" onSubmit={submit}>
       <label htmlFor="deepseek-api-key">API 密钥</label>
       <div className="deepseek-key-controls">
-        <input ref={input} id="deepseek-api-key" type="password" autoComplete="new-password" autoCapitalize="none" spellCheck={false} required maxLength={API_KEY_LIMIT} aria-describedby="deepseek-key-help" />
-        <button className="button button--primary" type="submit">保存密钥</button>
-        {hasKey && <button className="button button--plain" type="button" onClick={clearKey}>清除密钥</button>}
+        <Input ref={input} id="deepseek-api-key" name="apiKey" type="password" autoComplete="new-password" autoCapitalize="none" spellCheck={false} required maxLength={API_KEY_LIMIT} aria-describedby="deepseek-key-help" value={keyValue} onChange={setKeyValue} className="min-w-0 flex-1 basis-[240px]" style={{ border: 0, background: 'transparent', minHeight: 0 }} />
+        <Button className="button button--primary" type="submit">保存密钥</Button>
+        {hasKey && <Button className="button button--plain" type="button" onClick={clearKey}>清除密钥</Button>}
       </div>
     </form>
     <p className="deepseek-status" role="status">{error || (hasKey ? '密钥已保存在此浏览器。' : '尚未配置密钥。')}</p>

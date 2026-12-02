@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, Check, ChevronRight, Circle, Download, Guitar, Music2, Pencil, Trash2, X } from 'lucide-react'
 import { COURSES_VISIBLE } from '../courseVisibility'
+import { Button, ButtonLink } from '../beui/Button'
 import { RoadmapEditor, type RoadmapEditorAction } from './RoadmapEditor'
 import { localCourseLinks } from './localCourses'
 import { TOPIC_LIMIT, TopicSchema, type GenerationFailure, type Roadmap, type RoadmapNode, type SavedRoadmap } from './schema'
@@ -38,16 +39,17 @@ export function RoadmapHome({ topic, onTopic, onStart, hasKey, online, busy, ent
           <textarea ref={input} aria-labelledby="page-heading" placeholder="例如：从零开始学摄影，能拍好人像" name="topic" rows={3} maxLength={TOPIC_LIMIT} value={topic} onChange={(event) => onTopic(event.target.value)} required />
           <div className="topic-actions">
             {!online && <span role="status">离线时无法生成</span>}
-            {busy ? <a className="button button--primary" href="#/generate">查看生成进度 <ArrowRight size={17} aria-hidden="true" /></a>
-              : !hasKey ? <a className="button button--primary" href="#/settings">配置 DeepSeek 密钥 <ArrowRight size={17} aria-hidden="true" /></a>
-                : <button className="button button--primary" type="submit" disabled={!online || !TopicSchema.safeParse(topic).success}>生成路线 <ArrowRight size={17} aria-hidden="true" /></button>}
+            {busy ? <ButtonLink className="button button--primary" href="#/generate">查看生成进度 <ArrowRight size={17} aria-hidden="true" /></ButtonLink>
+              : !hasKey ? <ButtonLink className="button button--primary" href="#/settings">配置 DeepSeek 密钥 <ArrowRight size={17} aria-hidden="true" /></ButtonLink>
+                : <Button className="button button--primary" type="submit" disabled={!online || !TopicSchema.safeParse(topic).success}>生成路线 <ArrowRight size={17} aria-hidden="true" /></Button>}
           </div>
         </div>
         <div className="topic-examples" aria-label="学习目标示例">
-          {examples.map((example) => <button key={example} type="button" onClick={() => { onTopic(example); input.current?.focus() }}>{example}</button>)}
+          {examples.map((example) => <Button key={example} type="button" onClick={() => { onTopic(example); input.current?.focus() }}>{example}</Button>)}
         </div>
       </form>
     </section>
+    <a className="example-entry" href="#/example"><span><small>探索示例路线</small><strong>AI 工程师学习路线</strong><span>从基础到生产环境，探索 16 个等级。</span></span><ArrowRight size={21} aria-hidden="true" /></a>
     {entries.length > 0 || readError ? <section className="roadmap-home-section" aria-labelledby="saved-roadmaps">
       <div className="roadmap-section-head"><h2 id="saved-roadmaps">我的路线</h2></div>
       {readError && <p role="status">暂时无法读取此浏览器中的路线。</p>}
@@ -178,10 +180,10 @@ export function RoadmapGeneration({ topic, stage, generation, failure, retry, ca
     </ol>}
     <p className={running || stage === 'complete' ? 'visually-hidden' : 'generation-status'} role="status">{status}</p>
     <div className="generation-actions">
-      {running && stage !== 'saving' && <button className="button button--plain" type="button" onClick={cancel}>取消生成 <X size={16} aria-hidden="true" /></button>}
-      {!running && stage !== 'complete' && needsKey && <a className="button button--primary" href="#/settings">配置 DeepSeek 密钥 <ArrowRight size={17} aria-hidden="true" /></a>}
-      {!running && stage !== 'complete' && hasKey && TopicSchema.safeParse(topic).success && <button className={`button ${needsKey ? 'button--plain' : 'button--primary'}`} type="button" disabled={!online} onClick={retry}>重新生成 <ArrowRight size={17} aria-hidden="true" /></button>}
-      {stage === 'complete' && latestId && <a className="button button--primary" href={`#/roadmap/${latestId}`}>查看路线 <ArrowRight size={17} aria-hidden="true" /></a>}
+      {running && stage !== 'saving' && <Button className="button button--plain" type="button" onClick={cancel}>取消生成 <X size={16} aria-hidden="true" /></Button>}
+      {!running && stage !== 'complete' && needsKey && <ButtonLink className="button button--primary" href="#/settings">配置 DeepSeek 密钥 <ArrowRight size={17} aria-hidden="true" /></ButtonLink>}
+      {!running && stage !== 'complete' && hasKey && TopicSchema.safeParse(topic).success && <Button className={`button ${needsKey ? 'button--plain' : 'button--primary'}`} type="button" disabled={!online} onClick={retry}>重新生成 <ArrowRight size={17} aria-hidden="true" /></Button>}
+      {stage === 'complete' && latestId && <ButtonLink className="button button--primary" href={`#/roadmap/${latestId}`}>查看路线 <ArrowRight size={17} aria-hidden="true" /></ButtonLink>}
     </div>
     {Object.keys(preview).length > 0 && <GenerationPreview items={preview} planning={stage === 'planning'} />}
   </section>
@@ -280,7 +282,7 @@ function stageRows(nodes: RoadmapNode[]) {
 }
 
 function useDesktopMap() {
-  const query = '(min-width: 850px)'
+  const query = '(min-width: 900px)'
   const [desktop, setDesktop] = useState(() => matchMedia(query).matches)
   useEffect(() => {
     const media = matchMedia(query)
@@ -315,12 +317,12 @@ export function RoadmapDetail({ entry, online, unsaved, onToggle, onEdit, onDele
     <div className="node-details-title">
       <h2 id="node-title" tabIndex={-1}>{active.title}</h2>
       <div className="node-detail-actions">
-        <button className="node-edit" type="button" onClick={() => setEditor({ kind: 'node', node: active })}><Pencil size={14} aria-hidden="true" /> 编辑节点</button>
-        <button className="node-close" type="button" aria-label="收起节点详情" onClick={() => { setSelected(null); document.getElementById(`node-${active.id}`)?.focus() }}><X size={18} aria-hidden="true" /></button>
+        <Button className="node-edit" type="button" onClick={() => setEditor({ kind: 'node', node: active })}><Pencil size={14} aria-hidden="true" /> 编辑节点</Button>
+        <Button className="node-close" type="button" aria-label="收起节点详情" onClick={() => { setSelected(null); document.getElementById(`node-${active.id}`)?.focus() }}><X size={18} aria-hidden="true" /></Button>
       </div>
     </div>
     <p>{active.outcome}</p>
-    {active.prerequisites.length > 0 && <div className="node-detail-section"><h3>先学</h3><ul className="node-prereqs">{active.prerequisites.map((id) => <li key={id}><button type="button" onClick={() => chooseNode(id)}>{nodes.find((node) => node.id === id)?.title} <ChevronRight size={14} aria-hidden="true" /></button></li>)}</ul></div>}
+    {active.prerequisites.length > 0 && <div className="node-detail-section"><h3>先学</h3><ul className="node-prereqs">{active.prerequisites.map((id) => <li key={id}><Button type="button" onClick={() => chooseNode(id)}>{nodes.find((node) => node.id === id)?.title} <ChevronRight size={14} aria-hidden="true" /></Button></li>)}</ul></div>}
     <div className="node-detail-section"><h3>练习</h3><p>{active.exercise}</p></div>
     <div className="node-detail-section"><h3>完成标准</h3><p>{active.success}</p></div>
     <div className="node-detail-section"><h3>复习</h3><p>{active.review}</p></div>
@@ -331,9 +333,9 @@ export function RoadmapDetail({ entry, online, unsaved, onToggle, onEdit, onDele
         <p>{use}</p>
       </li> : null
     })}</ul>{!online && <p className="offline-sources">联网后可打开来源。</p>}</div>
-    <button className={`button node-done ${completedIds.has(active.id) ? 'button--plain' : 'button--primary'}`} type="button" onClick={() => onToggle(active.id)}>
+    <Button className={`button node-done ${completedIds.has(active.id) ? 'button--plain' : 'button--primary'}`} type="button" onClick={() => onToggle(active.id)}>
       <Check size={17} aria-hidden="true" /> {completedIds.has(active.id) ? '撤销完成' : '标记完成'}
-    </button>
+    </Button>
   </section> : null
 
   return <article className="roadmap-detail">
@@ -341,9 +343,9 @@ export function RoadmapDetail({ entry, online, unsaved, onToggle, onEdit, onDele
       <div className="roadmap-detail-top">
         <a className="route-back" href="#/"><ArrowLeft size={16} aria-hidden="true" /> 我的路线</a>
         <div className="roadmap-detail-actions">
-          <button className="button button--plain" type="button" onClick={() => setEditor({ kind: 'route' })}><Pencil size={16} aria-hidden="true" /> 编辑路线</button>
-          <button className="button button--plain" type="button" onClick={() => downloadRoadmap(entry)}><Download size={16} aria-hidden="true" /> 下载</button>
-          <button className="button button--plain roadmap-delete" aria-label="删除路线" type="button" onClick={() => setEditor({ kind: 'delete' })}><Trash2 size={16} aria-hidden="true" /> 删除</button>
+          <Button className="button button--plain" type="button" onClick={() => setEditor({ kind: 'route' })}><Pencil size={16} aria-hidden="true" /> 编辑路线</Button>
+          <Button className="button button--plain" type="button" onClick={() => downloadRoadmap(entry)}><Download size={16} aria-hidden="true" /> 下载</Button>
+          <Button className="button button--plain roadmap-delete" aria-label="删除路线" type="button" onClick={() => setEditor({ kind: 'delete' })}><Trash2 size={16} aria-hidden="true" /> 删除</Button>
         </div>
       </div>
       <h1 className="roadmap-heading" id="page-heading">{roadmap.title}</h1>
@@ -353,16 +355,17 @@ export function RoadmapDetail({ entry, online, unsaved, onToggle, onEdit, onDele
     <div className="route-progress">
       <progress max={required.length} value={done} aria-label="必修学习进度" />
       <span aria-live="polite">{label}</span>
-      {next && <button type="button" onClick={() => chooseNode(next.id)}>下一步 <ArrowDown size={15} aria-hidden="true" /></button>}
+      {next && <Button type="button" onClick={() => chooseNode(next.id)}>下一步 <ArrowDown size={15} aria-hidden="true" /></Button>}
     </div>
+    <nav className="dynamic-stage-nav" aria-label="跳转到路线阶段">{roadmap.stages.map((stage, index) => <Button key={stage.id} type="button" className={`roadmap-tone-${index % 7}`} onClick={() => document.getElementById(`stage-${stage.id}`)?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' })} aria-label={`跳转到阶段 ${index + 1}：${stage.title}`}>{index + 1}</Button>)}</nav>
     <div className={`route-workspace${desktop ? ' route-workspace--wide' : ''}`}>
       <div className="roadmap-board" ref={board}>
         {desktop && <svg className="roadmap-edges" aria-hidden="true">{paths.map(({ from, to, optional, d }) => <path key={`${from}:${to}`} className={`${optional ? 'is-optional' : ''}${selected === to || selected === from ? ' is-related' : ''}`} d={d} />)}</svg>}
-        {roadmap.stages.map((stage, index) => <section className="map-stage" key={stage.id} aria-labelledby={`stage-${stage.id}`}>
+        {roadmap.stages.map((stage, index) => <section className={`map-stage roadmap-tone-${index % 7}`} key={stage.id} aria-labelledby={`stage-${stage.id}`}>
           <h2 id={`stage-${stage.id}`}><span>{String(index + 1).padStart(2, '0')}</span>{stage.title}</h2>
           <div className="map-stage-rows">{(desktop ? stageRows(stage.nodes) : [stage.nodes]).map((row, rowIndex) => <ul className="map-row" key={rowIndex}>
             {row.map((node) => <li key={node.id}>
-              <button id={`node-${node.id}`} data-node-id={node.id} type="button" className="map-node" aria-expanded={selected === node.id} aria-controls={selected === node.id ? 'node-details' : undefined} onClick={(event) => {
+              <Button id={`node-${node.id}`} data-node-id={node.id} type="button" className="map-node" aria-expanded={selected === node.id} aria-controls={selected === node.id ? 'node-details' : undefined} onClick={(event) => {
                 const open = selected !== node.id
                 setSelected(open ? node.id : null)
                 if (open && desktop && event.detail === 0) requestAnimationFrame(() => document.getElementById('node-title')?.focus())
@@ -371,7 +374,7 @@ export function RoadmapDetail({ entry, online, unsaved, onToggle, onEdit, onDele
                 <span>{node.title}</span>{node.optional && <small>选修</small>}
                 {completedIds.has(node.id) && <span className="visually-hidden">已完成</span>}
                 <ChevronRight className="map-node-arrow" size={15} aria-hidden="true" />
-              </button>
+              </Button>
               {!desktop && selected === node.id && details}
             </li>)}
           </ul>)}</div>

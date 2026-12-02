@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Button } from './beui/Button'
 import {
   ArrowLeft, ArrowRight, AudioLines, BookOpen, Check, CheckCircle2, ChevronRight,
   Clock3, Download, ExternalLink, Guitar, Home, LockKeyhole, Music2,
@@ -13,6 +14,8 @@ import { findInteractiveCourse, INTERACTIVE_COURSES } from './data/interactive-c
 import { COURSES_VISIBLE } from './courseVisibility'
 import { DeepSeekSettings } from './roadmap/DeepSeekSettings'
 import { RoadmapDetail, RoadmapGeneration, RoadmapHome } from './roadmap/RoadmapPages'
+import { ExampleRoadmap } from './roadmap/ExampleRoadmapPage'
+import { ExampleLevelZero } from './roadmap/ExampleLevelZero'
 import { useRoadmaps } from './roadmap/useRoadmaps'
 import {
   currentGuidedLesson, currentTask, emptyProgress, exportBackup, getGuidedProgress, getSongProgress,
@@ -22,7 +25,7 @@ import {
   type TaskFeedback, type UserProgress,
 } from './lib/progress'
 
-const PAGES = ['home', 'generate', 'roadmap', 'today', 'practice', 'skills', 'skill', 'songs', 'song', 'score', 'lesson', 'workshop', 'guided-course', 'growth', 'settings'] as const
+const PAGES = ['home', 'generate', 'roadmap', 'example', 'example-level', 'example-level-0', 'today', 'practice', 'skills', 'skill', 'songs', 'song', 'score', 'lesson', 'workshop', 'guided-course', 'growth', 'settings'] as const
 type Page = typeof PAGES[number]
 const NAV_ITEMS = [
   { id: 'today', label: '继续学习', Icon: Home },
@@ -103,9 +106,9 @@ function ChordDiagram({ name, onClick, large = false }: { name: ChordName; onCli
     <ChordDiagramGraphic name={name} />
     <p>{chord.hint}</p>
   </>
-  if (onClick) return <button className="chord-card" type="button" onClick={onClick} aria-label={`放大查看 ${name} 和弦指法图`}>
+  if (onClick) return <Button className="chord-card" type="button" onClick={onClick} aria-label={`放大查看 ${name} 和弦指法图`}>
     {content}<span className="chord-zoom-label">点按放大</span>
-  </button>
+  </Button>
   return <div className={`chord-card ${large ? 'chord-card--large' : ''}`}>{content}</div>
 }
 
@@ -150,13 +153,13 @@ function Metronome({ initialBpm, timeSignature, tempoUnit = 'quarter' }: { initi
     <div className="metronome-head"><div><span className="eyebrow">练习工具</span><h3>节拍器</h3>{compoundMeter && <small>6/8 · 每小节 2 个附点四分拍</small>}</div><Volume2 size={19} aria-hidden="true" /></div>
     <div className="beat-dots" aria-label={compoundMeter ? `当前第 ${beat + 1} 个附点四分音符强拍，6/8 每小节两拍` : `当前拍点 ${beat + 1}，${timeSignature}循环`}>{Array.from({ length: beatCount }, (_, item) => <span className={`${running && beat === (compoundMeter ? item / 3 : item) && (!compoundMeter || item % 3 === 0) ? 'beat-dot beat-dot--active' : 'beat-dot'} ${accents.includes(item) || (compoundMeter && item % 3 === 0) ? 'beat-dot--accent' : ''}`} key={item} />)}</div>
     <div className="tempo-control">
-      <button className="icon-button" type="button" aria-label="降低每分钟拍数" onClick={() => setBpm((value) => Math.max(40, value - 2))}><span aria-hidden="true">−</span></button>
+      <Button className="icon-button" type="button" aria-label="降低每分钟拍数" onClick={() => setBpm((value) => Math.max(40, value - 2))}><span aria-hidden="true">−</span></Button>
       <div className="tempo-number"><strong>{bpm}</strong><span>BPM</span></div>
-      <button className="icon-button" type="button" aria-label="提高每分钟拍数" onClick={() => setBpm((value) => Math.min(180, value + 2))}><Plus size={17} /></button>
+      <Button className="icon-button" type="button" aria-label="提高每分钟拍数" onClick={() => setBpm((value) => Math.min(180, value + 2))}><Plus size={17} /></Button>
     </div>
-    <button className="button button--secondary metronome-toggle" type="button" onClick={() => setRunning((value) => !value)} disabled={!enabled}>
+    <Button className="button button--secondary metronome-toggle" type="button" onClick={() => setRunning((value) => !value)} disabled={!enabled}>
       {running ? <Pause size={16} /> : <Play size={16} fill="currentColor" />}{running ? '暂停节拍' : enabled ? '开始节拍' : '此浏览器不支持音频'}
-    </button>
+    </Button>
   </section>
 }
 
@@ -165,7 +168,7 @@ function SongCard({ song, progress, onClick, featured = false }: { song: Song; p
   const done = isSongCompleted(song, item)
   const percent = Math.round(item.completedTaskIds.length / song.tasks.length * 100)
   const status = done ? '已完成' : item.completedTaskIds.length ? '进行中' : '待开始'
-  return <button className={`song-card ${featured ? 'song-card--featured' : ''}`} type="button" onClick={onClick}>
+  return <Button className={`song-card ${featured ? 'song-card--featured' : ''}`} type="button" onClick={onClick}>
     <Artwork song={song} large={featured} />
     <div className="song-card-content">
       <div className="song-title-row"><div><h3>{song.title}</h3><p>{song.artist} <span>·</span> {song.mood}</p></div>{featured && <span className="pill pill--recommend">推荐起点</span>}</div>
@@ -174,7 +177,7 @@ function SongCard({ song, progress, onClick, featured = false }: { song: Song; p
       <div className="song-card-foot"><span>{status}</span><span>{item.completedTaskIds.length ? `${percent}% 完成` : song.fit}</span><ChevronRight size={17} aria-hidden="true" /></div>
       <div className="progress-track" aria-label={`${song.title}课程进度 ${percent}%`}><span style={{ width: `${percent}%` }} /></div>
     </div>
-  </button>
+  </Button>
 }
 
 function App() {
@@ -189,9 +192,10 @@ function App() {
   const [selectedGuidedCourseId, setSelectedGuidedCourseId] = useState<string | null>(() => initialRoute.page === 'guided-course' ? initialRoute.id ?? null : null)
   const [selectedWorkshopId, setSelectedWorkshopId] = useState<string | null>(() => initialRoute.page === 'workshop' ? initialRoute.id ?? null : null)
   const [selectedRoadmapId, setSelectedRoadmapId] = useState(initialRoute.page === 'roadmap' ? initialRoute.id : undefined)
+  const [exampleLevel, setExampleLevel] = useState(initialRoute.page === 'example-level' ? Number(initialRoute.id) : 0)
   const roadmaps = useRoadmaps()
   const selectedRoadmap = roadmaps.entries.find(({ id }) => id === selectedRoadmapId)
-  const view = `${page}:${selectedRoadmapId ?? ''}`
+  const view = `${page}:${page === 'example-level' ? exampleLevel : selectedRoadmapId ?? ''}`
   const previousView = useRef(view)
   const main = useRef<HTMLElement>(null)
   const [feedbackOpen, setFeedbackOpen] = useState(false)
@@ -216,6 +220,7 @@ function App() {
       if (route.page === 'guided-course') setSelectedGuidedCourseId(route.id ?? null)
       if (route.page === 'workshop') setSelectedWorkshopId(route.id ?? null)
       setSelectedRoadmapId(route.page === 'roadmap' ? route.id : undefined)
+      if (route.page === 'example-level') setExampleLevel(Number(route.id))
     }
     if (readRoute().hiddenCourse) sync()
     window.addEventListener('hashchange', sync)
@@ -355,7 +360,7 @@ function App() {
     setRoute('guided-course', course.id)
   }
 
-  const isRoadmapPage = page === 'home' || page === 'generate' || page === 'roadmap'
+  const isRoadmapPage = page === 'home' || page === 'generate' || page === 'roadmap' || page === 'example' || page === 'example-level-0' || page === 'example-level'
   const generationBusy = ['searching', 'planning', 'saving'].includes(roadmaps.stage)
   const startGeneration = (topic: string) => {
     if (!roadmaps.hasKey) return setPage('settings')
@@ -381,6 +386,8 @@ function App() {
       <div className="main-column">
         {!isRoadmapPage && <header className="page-topline"><h1>{pageTitle(page, activeSong, selectedSong, selectedGuidedCourse, activeGuidedCourse, lessonStage, findSkill(selectedSkillId)?.title)}</h1></header>}
         {page === 'home' && <RoadmapHome topic={roadmaps.topic} onTopic={roadmaps.setTopic} onStart={() => startGeneration(roadmaps.topic)} hasKey={roadmaps.hasKey} online={online} busy={generationBusy} entries={roadmaps.entries} readError={roadmaps.readError} hasStarted={hasStarted} />}
+        {page === 'example' && <ExampleRoadmap />}
+        {(page === 'example-level-0' || page === 'example-level') && <ExampleLevelZero number={page === 'example-level-0' ? 0 : exampleLevel} />}
         {page === 'generate' && <RoadmapGeneration topic={roadmaps.generationTopic} stage={roadmaps.stage} generation={roadmaps.generation} failure={roadmaps.failure} hasKey={roadmaps.hasKey} online={online} latestId={roadmaps.latestId} retry={() => startGeneration(roadmaps.generationTopic)} cancel={roadmaps.cancel} />}
         {page === 'roadmap' && (selectedRoadmap ? <RoadmapDetail key={selectedRoadmap.id} entry={selectedRoadmap} online={online}
           unsaved={roadmaps.unsaved.includes(selectedRoadmap.id)} onToggle={(id) => roadmaps.toggle(selectedRoadmap, id)}
@@ -417,7 +424,7 @@ function App() {
 
     {feedbackOpen && (activeSong || activeGuidedCourse) && <FeedbackDialog onSelect={submitFeedback} onClose={() => setFeedbackOpen(false)} taskTitle={task?.title ?? guidedLesson?.title ?? ''} />}
     {toast && <div className="toast" role="status"><CheckCircle2 size={17} />{toast}</div>}
-    {updateReady && <div className="update-toast" role="status"><span>拾艺有一个小更新，准备好了。</span><button type="button" onClick={() => void applyUpdate()}>现在更新</button></div>}
+    {updateReady && <div className="update-toast" role="status"><span>拾艺有一个小更新，准备好了。</span><Button type="button" onClick={() => void applyUpdate()}>现在更新</Button></div>}
   </div>
 }
 
@@ -443,7 +450,7 @@ function readRoute(): { page: Page; id?: string; lessonStage?: number; bar?: num
 }
 
 function pageTitle(page: Page, active?: Song, selected?: Song, guided?: GuidedCourse, activeGuided?: GuidedCourse, lessonStage?: number, skill?: string) {
-  return ({ home: '', generate: '', roadmap: '', today: '继续学习', practice: active?.title ?? activeGuided?.title ?? '练习', skills: '课程', skill: skill ?? '课程', songs: '尤克里里', song: selected?.title ?? '歌曲课程', score: selected?.title ?? '完整曲谱', lesson: selected?.tasks[(lessonStage ?? 1) - 1]?.title ?? '教程预览', workshop: '互动练习', 'guided-course': guided?.title ?? '课程', growth: '学习进度', settings: '设置' })[page]
+  return ({ home: '', generate: '', roadmap: '', example: '', 'example-level': '', 'example-level-0': '', today: '继续学习', practice: active?.title ?? activeGuided?.title ?? '练习', skills: '课程', skill: skill ?? '课程', songs: '尤克里里', song: selected?.title ?? '歌曲课程', score: selected?.title ?? '完整曲谱', lesson: selected?.tasks[(lessonStage ?? 1) - 1]?.title ?? '教程预览', workshop: '互动练习', 'guided-course': guided?.title ?? '课程', growth: '学习进度', settings: '设置' })[page]
 }
 
 function Navigation({ page }: { page: Page }) {
@@ -462,11 +469,11 @@ function SkillsPage({ onSkill }: { onSkill: (skillId: string) => void }) {
         <div className="section-heading"><h2>{category.title}</h2></div>
         <div className="skill-grid">{categorySkills.map((skill) => {
           const count = skill.id === 'ukulele' ? SONGS.length : GUIDED_COURSES.filter((course) => course.skill.id === skill.id).length
-          return <button className="skill-card" type="button" key={skill.id} onClick={() => onSkill(skill.id)}>
+          return <Button className="skill-card" type="button" key={skill.id} onClick={() => onSkill(skill.id)}>
             <span className="skill-card-icon">{skill.id === 'ukulele' ? <Music2 size={22} /> : <Sparkles size={22} />}</span>
             <span className="skill-card-copy"><strong>{skill.title}</strong><small>{skill.description}</small></span>
             <span className="skill-card-count">{count} 门课程</span><ChevronRight size={18} />
-          </button>
+          </Button>
         })}</div>
       </section>
     })}
@@ -480,7 +487,7 @@ function SkillIntro() {
 function GuidedCoursesPage({ skill, onCourse }: { skill?: ReturnType<typeof findSkill>; onCourse: (course: GuidedCourse) => void }) {
   const courses = GUIDED_COURSES.filter((course) => course.skill.id === skill?.id)
   return <div className="page-content"><section className="library-intro"><p>{skill?.description ?? '探索这项技能的入门课程。'}</p></section>
-    <div className="guided-course-grid">{courses.map((course) => <button className="guided-course-card" type="button" key={course.id} onClick={() => onCourse(course)}><span className="eyebrow">{course.lessons.length} 个学习步骤</span><strong>{course.title}</strong><span>{course.description}</span><span className="guided-course-link">查看课程 <ArrowRight size={15} /></span></button>)}</div>
+    <div className="guided-course-grid">{courses.map((course) => <Button className="guided-course-card" type="button" key={course.id} onClick={() => onCourse(course)}><span className="eyebrow">{course.lessons.length} 个学习步骤</span><strong>{course.title}</strong><span>{course.description}</span><span className="guided-course-link">查看课程 <ArrowRight size={15} /></span></Button>)}</div>
     {!courses.length && <div className="empty-course-note"><Sparkles size={18} /><span>这项技能的课程还在准备中。</span></div>}
   </div>
 }
@@ -496,12 +503,12 @@ function GuidedCoursePage({ course, progress, onStart, onPractice }: { course: G
     <section className="detail-progress"><div className="detail-progress-head"><div><span className="eyebrow">学习路径</span><h3>从基础开始，逐步完成</h3></div><span>{item.completedTaskIds.length} / {course.lessons.length} 步</span></div><div className="progress-track progress-track--large"><span style={{ width: `${Math.round(item.completedTaskIds.length / course.lessons.length * 100)}%` }} /></div>
       <div className="journey-list">{course.lessons.map((step, index) => { const complete = item.completedTaskIds.includes(step.id); const active = lesson.id === step.id && !complete; return <div key={step.id} className={`journey-item ${complete ? 'is-done' : ''} ${active ? 'is-current' : ''}`}><span className="journey-icon">{complete ? <Check size={15} /> : <span>{String(index + 1).padStart(2, '0')}</span>}</span><div><strong>{step.title}</strong><p>{complete ? '已经完成' : active ? '正在这里' : '接下来学习'}</p></div></div> })}</div>
     </section>
-    <div className="detail-actions"><button className="button button--primary" type="button" onClick={started && !done ? onPractice : onStart}>{done ? '再看一遍当前内容' : started ? '继续这一小步' : '从第一步开始'} <ArrowRight size={16} /></button><span>学完一步后，可以记录感受并安排复习。</span></div>
+    <div className="detail-actions"><Button className="button button--primary" type="button" onClick={started && !done ? onPractice : onStart}>{done ? '再看一遍当前内容' : started ? '继续这一小步' : '从第一步开始'} <ArrowRight size={16} /></Button><span>学完一步后，可以记录感受并安排复习。</span></div>
   </div>
 }
 
 function InteractiveCourseList({ onOpen }: { onOpen: (id: string) => void }) {
-  return <section className="section-block interactive-course-list"><div className="section-heading"><div><h2>互动练习</h2></div></div><p>从第一个音或第一个和弦开始。下面两段是原创教学练习，不是《天空之城》或其他歌曲的改编。</p><div className="interactive-course-grid">{INTERACTIVE_COURSES.map(course => <button key={course.id} type="button" onClick={() => onOpen(course.id)}><span className="eyebrow">{course.style === 'fingerstyle' ? '指弹' : '弹唱'} · {course.barCount} 小节</span><strong>{course.title}</strong><span>{course.description}</span><span>开始互动练习 <ArrowRight size={15} /></span></button>)}</div></section>
+  return <section className="section-block interactive-course-list"><div className="section-heading"><div><h2>互动练习</h2></div></div><p>从第一个音或第一个和弦开始。下面两段是原创教学练习，不是《天空之城》或其他歌曲的改编。</p><div className="interactive-course-grid">{INTERACTIVE_COURSES.map(course => <Button key={course.id} type="button" onClick={() => onOpen(course.id)}><span className="eyebrow">{course.style === 'fingerstyle' ? '指弹' : '弹唱'} · {course.barCount} 小节</span><strong>{course.title}</strong><span>{course.description}</span><span>开始互动练习 <ArrowRight size={15} /></span></Button>)}</div></section>
 }
 
 function GuidedReferenceCard({ reference }: { reference: GuidedReference }) {
@@ -523,8 +530,8 @@ function GuidedReferenceCard({ reference }: { reference: GuidedReference }) {
 function GuidedTodayPage({ course, item, lesson, onContinue, onSkills }: { course: GuidedCourse; item: ReturnType<typeof getGuidedProgress>; lesson: ReturnType<typeof currentGuidedLesson>; onContinue: () => void; onSkills: () => void }) {
   const percent = Math.round(item.completedTaskIds.length / course.lessons.length * 100)
   return <div className="page-content today-page">
-    <section className="today-hero guided-today-hero"><div className="today-hero-top"><span><Sparkles size={15} /> 正在学习</span><span>{percent}% 完成</span></div><div className="guided-continue-copy"><span className="eyebrow">{course.skill.title} · {course.title}</span><h2>{lesson.title}</h2><p>{lesson.why}</p></div><div className="progress-track progress-track--large"><span style={{ width: `${percent}%` }} /></div><div className="today-action"><div className="today-action-copy"><h3>今天只学这一小步</h3><p>{lesson.success}</p></div><button className="button button--primary" type="button" onClick={onContinue}>继续学习 <ArrowRight size={16} /></button></div></section>
-    <section className="quick-note"><div className="quick-note-icon"><BookOpen size={18} /></div><div><h3>换一项技能</h3><p>每门课程会分别保存学习进度。</p></div><button className="button button--quiet" type="button" onClick={onSkills}>浏览技能</button></section>
+    <section className="today-hero guided-today-hero"><div className="today-hero-top"><span><Sparkles size={15} /> 正在学习</span><span>{percent}% 完成</span></div><div className="guided-continue-copy"><span className="eyebrow">{course.skill.title} · {course.title}</span><h2>{lesson.title}</h2><p>{lesson.why}</p></div><div className="progress-track progress-track--large"><span style={{ width: `${percent}%` }} /></div><div className="today-action"><div className="today-action-copy"><h3>今天只学这一小步</h3><p>{lesson.success}</p></div><Button className="button button--primary" type="button" onClick={onContinue}>继续学习 <ArrowRight size={16} /></Button></div></section>
+    <section className="quick-note"><div className="quick-note-icon"><BookOpen size={18} /></div><div><h3>换一项技能</h3><p>每门课程会分别保存学习进度。</p></div><Button className="button button--quiet" type="button" onClick={onSkills}>浏览技能</Button></section>
   </div>
 }
 
@@ -532,7 +539,7 @@ function GuidedLessonPage({ course, item, lesson, onBack, onFinish }: { course: 
   const simplified = item.simplifiedTaskId === lesson.id
   const steps = simplified ? lesson.simplifiedSteps : lesson.steps
   return <div className="page-content practice-page">
-    <button className="back-button" type="button" onClick={onBack}><ArrowLeft size={16} /> 返回今日</button>
+    <Button className="back-button" type="button" onClick={onBack}><ArrowLeft size={16} /> 返回今日</Button>
     <div className="practice-heading guided-practice-heading"><span className="eyebrow">{course.skill.title} · 第 {course.lessons.findIndex((step) => step.id === lesson.id) + 1} 步</span><h2>{lesson.title}</h2><p>{lesson.why}</p></div>
     {simplified && <p className="guided-simplified-note" role="status">这次先练简化版，完成后再回到下一小步。</p>}
     {lesson.practice && <section className="lesson-card guided-practice-cue" aria-label="本步练习提示">
@@ -542,12 +549,12 @@ function GuidedLessonPage({ course, item, lesson, onBack, onFinish }: { course: 
     <section className="lesson-card guided-lesson-card"><h3>现在这样做</h3><ol className="practice-steps">{steps.map((step, index) => <li key={`${index}-${step}`}><span>{String(index + 1).padStart(2, '0')}</span><p>{step}</p></li>)}</ol><div className="lesson-success"><CheckCircle2 size={17} /><span><strong>完成标准</strong>{simplified ? lesson.simplifiedSuccess : lesson.success}</span></div></section>
     {lesson.practice && <Metronome key={`${lesson.id}-${simplified}`} initialBpm={lesson.practice.bpm} timeSignature="4/4" />}
     {course.reference && <details className="guided-reference-details"><summary>查看孔位、完整练习短句与来源</summary><GuidedReferenceCard reference={course.reference} /></details>}
-    <div className="practice-footer"><span>完成后记录你的感觉</span><button className="button button--primary" type="button" onClick={onFinish}>记录这一步 <ArrowRight size={16} /></button></div>
+    <div className="practice-footer"><span>完成后记录你的感觉</span><Button className="button button--primary" type="button" onClick={onFinish}>记录这一步 <ArrowRight size={16} /></Button></div>
   </div>
 }
 
 function TodayEmptyPage({ onSkills }: { onSkills: () => void }) {
-  return <div className="page-content today-page"><section className="today-empty"><span className="today-empty-icon"><Shapes size={27} /></span><span className="eyebrow">拾艺 · 技能学习手册</span><h2>今天，学一点什么？</h2><p>挑一项感兴趣的技能，从适合自己的第一小步开始。</p><button className="button button--primary" type="button" onClick={onSkills}>浏览技能 <ArrowRight size={16} /></button></section></div>
+  return <div className="page-content today-page"><section className="today-empty"><span className="today-empty-icon"><Shapes size={27} /></span><span className="eyebrow">拾艺 · 技能学习手册</span><h2>今天，学一点什么？</h2><p>挑一项感兴趣的技能，从适合自己的第一小步开始。</p><Button className="button button--primary" type="button" onClick={onSkills}>浏览技能 <ArrowRight size={16} /></Button></section></div>
 }
 
 function InProgressList({ progress, activeCourseId, onSong, onGuided }: { progress: UserProgress; activeCourseId: string | null; onSong: (song: Song) => void; onGuided: (course: GuidedCourse) => void }) {
@@ -558,7 +565,7 @@ function InProgressList({ progress, activeCourseId, onSong, onGuided }: { progre
     ...startedGuided.map((course) => ({ id: course.id, title: course.title, date: progress.courses[course.id].lastStudiedAt, onClick: () => onGuided(course) })),
   ].sort((a, b) => b.date.localeCompare(a.date))
   if (!items.length) return null
-  return <section className="section-block in-progress-section"><div className="section-heading"><div><span className="eyebrow">继续探索</span><h2>其他进行中的课程</h2></div></div><div className="in-progress-list">{items.map((item) => <button type="button" key={item.id} onClick={item.onClick}><span><BookOpen size={17} /></span><strong>{item.title}</strong><ChevronRight size={17} /></button>)}</div></section>
+  return <section className="section-block in-progress-section"><div className="section-heading"><div><span className="eyebrow">继续探索</span><h2>其他进行中的课程</h2></div></div><div className="in-progress-list">{items.map((item) => <Button type="button" key={item.id} onClick={item.onClick}><span><BookOpen size={17} /></span><strong>{item.title}</strong><ChevronRight size={17} /></Button>)}</div></section>
 }
 
 function TodayPage({ song, item, task, onContinue, onSongs }: { song: Song; item: ReturnType<typeof getSongProgress>; task: NonNullable<ReturnType<typeof findTask>>; onContinue: () => void; onSongs: () => void }) {
@@ -573,11 +580,11 @@ function TodayPage({ song, item, task, onContinue, onSongs }: { song: Song; item
         <div className="continue-info"><div className="continue-kicker">{isReview ? '温习一下' : simplified ? '慢一点，再试试' : '正在学'}</div><h2>{song.title}</h2><p>{task.stageName}<span> / </span>{task.title}</p></div>
         <div className="continue-step"><strong>{Math.min(item.completedTaskIds.length + 1, song.tasks.length).toString().padStart(2, '0')}</strong><span>/ {song.tasks.length.toString().padStart(2, '0')} 步</span></div>
       </div>
-      <div className="today-action"><div className="today-action-copy"><span className="eyebrow">今天，只学这一小步</span><h3>{task.title}</h3><p>{task.success}</p></div><button className="button button--primary" type="button" onClick={onContinue}>继续学习 <ArrowRight size={17} /></button></div>
+      <div className="today-action"><div className="today-action-copy"><span className="eyebrow">今天，只学这一小步</span><h3>{task.title}</h3><p>{task.success}</p></div><Button className="button button--primary" type="button" onClick={onContinue}>继续学习 <ArrowRight size={17} /></Button></div>
     </section>
 
     <section className="section-block">
-      <div className="section-heading"><div><span className="eyebrow">正在靠近</span><h2>把《{song.title}》弹出来</h2></div><button className="text-button" type="button" onClick={onSongs}>换一首 <ArrowRight size={15} /></button></div>
+      <div className="section-heading"><div><span className="eyebrow">正在靠近</span><h2>把《{song.title}》弹出来</h2></div><Button className="text-button" type="button" onClick={onSongs}>换一首 <ArrowRight size={15} /></Button></div>
       <div className="song-progress-panel"><div className="song-progress-main"><div className="song-progress-title"><span>学习进度</span><strong>{percent}%</strong></div><div className="progress-track progress-track--large"><span style={{ width: `${percent}%` }} /></div><div className="song-progress-meta"><span>{item.completedTaskIds.length} 个练习步骤完成</span><span>目标：{song.kind === 'fingerstyle' ? '完整独奏' : '完整弹唱'}</span></div></div><div className="stage-mini-list">{(song.kind === 'fingerstyle' ? FINGERSTYLE_STAGES : STAGES).slice(0, 4).map((stage, index) => <span key={stage} className={index < item.completedTaskIds.length ? 'stage-mini is-done' : index === task.stage - 1 ? 'stage-mini is-current' : 'stage-mini'}><i>{index < item.completedTaskIds.length ? <Check size={10} /> : index + 1}</i>{stage}</span>)}</div></div>
     </section>
 
@@ -601,7 +608,7 @@ function PracticePage({ song, task, item, onBack, onFinish, onFullScore, preview
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [openChord])
   return <div className="practice-page">
-    <button className="back-button" type="button" onClick={onBack}><ArrowLeft size={16} /> {preview ? '返回完整谱' : '返回今日'}</button>
+    <Button className="back-button" type="button" onClick={onBack}><ArrowLeft size={16} /> {preview ? '返回完整谱' : '返回今日'}</Button>
     <div className="practice-heading"><div><span className="eyebrow">{song.title} <span className="eyebrow-separator">/</span> {task.stageName}</span><h2>{task.title}</h2></div><span className="lesson-number">{String(task.stage).padStart(2, '0')} <i /> 08</span></div>
     {preview && <div className="gentle-banner"><BookOpen size={17} /><span>这是只读教程预览{previewBar ? ` · 第 ${previewBar} 小节${previewVisit > 1 ? ` · 第 ${previewVisit} 次` : ''}` : ''}。可以阅读和试听，不会修改课程进度或练习记录。</span></div>}
     {(isReview || simplified) && <div className="gentle-banner"><Sparkles size={17} /><span>{isReview ? '今天先温习刚才的内容，稳稳地来。' : '已为你降慢速度并缩小练习范围。先练一个动作就好。'}</span></div>}
@@ -612,15 +619,15 @@ function PracticePage({ song, task, item, onBack, onFinish, onFullScore, preview
       <div className="lesson-divider" />
       <div className="lesson-label"><span className="lesson-label-dot lesson-label-dot--clay" />跟着做</div>
       <ol className="practice-steps">{visibleSteps.map((step, index) => <li key={step}><span>{String(index + 1).padStart(2, '0')}</span><p>{step}</p></li>)}</ol>
-      {song.id === 'castle-in-the-sky' && <button className="button button--secondary score-page-link" type="button" onClick={onFullScore}>{preview ? '返回所选小节' : '打开 45 小节完整谱'} <ArrowRight size={15} /></button>}
+      {song.id === 'castle-in-the-sky' && <Button className="button button--secondary score-page-link" type="button" onClick={onFullScore}>{preview ? '返回所选小节' : '打开 45 小节完整谱'} <ArrowRight size={15} /></Button>}
       <ScorePlayer song={song} task={task} bpm={bpm} simplified={simplified} />
       {visibleChords.length > 0 && <div className="lesson-resource"><div className="resource-head"><div><span className="eyebrow">今天会用到</span><h4>和弦指法</h4></div><span className="resource-meta">正对指板，从左到右：G · C · E · A</span></div><div className="chord-grid">{visibleChords.map((chord) => <ChordDiagram name={chord} onClick={() => setOpenChord(chord)} key={chord} />)}</div><p className="chord-legend">圆点数字表示按弦手指：1 食指 · 2 中指 · 3 无名指 · 4 小指；○ 表示空弦。</p></div>}
       <div className="lesson-success"><CheckCircle2 size={18} /><div><strong>完成标准</strong><p>{successText}</p></div></div>
     </article>
     <Metronome initialBpm={bpm} timeSignature={song.timeSignature} tempoUnit={scoreManifest.tempoUnit} />
-    {!preview && <div className="practice-footer"><span><LockKeyhole size={14} /> 完成情况由你自己确认</span><button className="button button--primary button--wide" type="button" onClick={onFinish}>完成本次练习 <Check size={17} /></button></div>}
+    {!preview && <div className="practice-footer"><span><LockKeyhole size={14} /> 完成情况由你自己确认</span><Button className="button button--primary button--wide" type="button" onClick={onFinish}>完成本次练习 <Check size={17} /></Button></div>}
     {openChord && <div className="chord-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setOpenChord(null) }}><section className="chord-modal" role="dialog" aria-modal="true" aria-labelledby="chord-modal-title" tabIndex={-1}>
-      <button className="modal-close icon-button" type="button" aria-label="关闭和弦图" onClick={() => setOpenChord(null)}><X size={18} /></button>
+      <Button className="modal-close icon-button" type="button" aria-label="关闭和弦图" onClick={() => setOpenChord(null)}><X size={18} /></Button>
       <span className="eyebrow">和弦指法参考</span><h3 id="chord-modal-title">{openChord} 怎么按</h3>
       <ChordDiagram name={openChord} large />
       <p className="chord-modal-directions">{CHORDS[openChord].hint}。图中四条竖线从左到右是 G、C、E、A；最靠地面的弦是 A 弦。横格是品，从琴头开始数第 1 品。图上圆点里的数字是左手手指：1 食指、2 中指、3 无名指、4 小指；○ 表示这根弦不用按。按弦时用指尖压在品丝靠琴头的一侧，再逐根拨响四根弦。</p>
@@ -639,7 +646,7 @@ function SongsPage({ progress, onSong, completedSongs }: { progress: UserProgres
   return <div className="page-content">
     <div className="library-intro"><p>挑一首喜欢的曲目，今天只学下一小步。</p><div className="long-goal"><div className="goal-orbit"><Music2 size={18} /></div><div><strong>尤克里里的阶段目标</strong><span>完整学会 5 首曲目（弹唱或独奏）</span></div><div className="goal-count"><strong>{completedSongs}</strong><span>/ 5</span></div></div></div>
     <div className="library-heading"><div><span className="eyebrow">旧版课程 · 内容待逐曲核对</span><h2>{kind === 'singalong' ? '弹唱曲目' : '指弹独奏'}</h2></div><span className="library-total">{sorted.length} 首 <i /> 旧版</span></div>
-    <div className="song-kind-tabs" role="tablist" aria-label="筛选曲目类型"><button type="button" role="tab" aria-selected={kind === 'singalong'} className={kind === 'singalong' ? 'is-active' : ''} onClick={() => setKind('singalong')}>弹唱 · 3 首</button><button type="button" role="tab" aria-selected={kind === 'fingerstyle'} className={kind === 'fingerstyle' ? 'is-active' : ''} onClick={() => setKind('fingerstyle')}>指弹 · 4 首</button></div>
+    <div className="song-kind-tabs" role="tablist" aria-label="筛选曲目类型"><Button type="button" role="tab" aria-selected={kind === 'singalong'} className={kind === 'singalong' ? 'is-active' : ''} onClick={() => setKind('singalong')}>弹唱 · 3 首</Button><Button type="button" role="tab" aria-selected={kind === 'fingerstyle'} className={kind === 'fingerstyle' ? 'is-active' : ''} onClick={() => setKind('fingerstyle')}>指弹 · 4 首</Button></div>
     <div className="library-list">{sorted.map((song, index) => <SongCard key={song.id} song={song} progress={progress} onClick={() => onSong(song)} featured={index === 0 && !completedSongs} />)}</div>
     <p className="library-footnote"><BookOpen size={15} /> 这七首保留旧版入口与进度；旧版自制音型不代表原曲已完成逐音核对。《天空之城》新版完整编配仍待可靠的全曲旋律与时值参考。</p>
   </div>
@@ -653,7 +660,7 @@ function SongPage({ song, progress, onStart, onPractice, onFullScore, onRoute }:
   const stages = song.id === 'castle-in-the-sky' ? CASTLE_STAGES : song.kind === 'fingerstyle' ? FINGERSTYLE_STAGES : STAGES
   return <div className="page-content song-detail-page">
     <div className="detail-hero"><Artwork song={song} large /><div className="detail-meta"><span className="pill">音乐 · 尤克里里 · {song.mood}</span><h2>{song.title}</h2><p>{song.artist} <span>·</span> {song.key} <span>·</span> {song.kind === 'fingerstyle' ? 'High-G 标准调弦' : `课程目标 ${song.bpm} BPM`}</p><p className="detail-intro">{song.intro}</p><div className="detail-links">{song.id === 'castle-in-the-sky' ? song.sourceUrl && <a href={song.sourceUrl} target="_blank" rel="noreferrer" className="listen-link">查看作者相关课程 <ExternalLink size={14} /></a> : <>{song.sourceUrl && <a href={song.sourceUrl} target="_blank" rel="noreferrer" className="listen-link">{song.neteaseTrackId ? '去网易云听原曲' : '打开参考示范'} <ExternalLink size={14} /></a>}<a href={song.scoreUrl} target="_blank" rel="noreferrer" className="listen-link">查看参考曲谱 <ExternalLink size={14} /></a></>}</div><p className="detail-course-note">{song.courseNote}</p></div></div>
-    {song.id === 'castle-in-the-sky' && <section className="castle-score-entry"><div><span className="eyebrow">旧版转录谱 · 待核对</span><h3>45 小节 MusicXML 转录</h3><p>音符与节奏尚未完成逐项核对，仅供旧版参考；不要将它作为新版完整教学编配。</p></div><button className="button button--primary" type="button" onClick={onFullScore}>查看旧版转录 <ArrowRight size={16} /></button></section>}
+    {song.id === 'castle-in-the-sky' && <section className="castle-score-entry"><div><span className="eyebrow">旧版转录谱 · 待核对</span><h3>45 小节 MusicXML 转录</h3><p>音符与节奏尚未完成逐项核对，仅供旧版参考；不要将它作为新版完整教学编配。</p></div><Button className="button button--primary" type="button" onClick={onFullScore}>查看旧版转录 <ArrowRight size={16} /></Button></section>}
     <div className="detail-progress"><div className="detail-progress-head"><div><span className="eyebrow">学习路径</span><h3>{song.kind === 'fingerstyle' ? '从看懂 TAB，到完整独奏' : '从一个和弦，到完整弹唱'}</h3></div><span>{item.completedTaskIds.length} / {song.tasks.length} 步</span></div><div className="progress-track progress-track--large"><span style={{ width: `${Math.round(item.completedTaskIds.length / song.tasks.length * 100)}%` }} /></div>
       <div className="journey-list">{stages.map((stage, index) => {
         const done = item.completedTaskIds.includes(song.tasks[index].id)
@@ -662,14 +669,14 @@ function SongPage({ song, progress, onStart, onPractice, onFullScore, onRoute }:
         return <div key={stage} className={`journey-item ${done ? 'is-done' : ''} ${active ? 'is-current' : ''} ${locked ? 'is-locked' : ''}`}><span className="journey-icon">{done ? <Check size={15} /> : locked ? <LockKeyhole size={14} /> : <span>{String(index + 1).padStart(2, '0')}</span>}</span><div><strong>{stage}</strong><p>{done ? '已经完成' : active ? song.tasks[index].title : locked ? '完成前一步后解锁' : song.tasks[index].title}</p></div>{active && <span className="journey-now">正在这里</span>}</div>
       })}</div>
     </div>
-    <div className="route-confirmations"><div className="section-heading"><div><span className="eyebrow">完成后自己确认</span><h3>你已经能从头到尾完成了吗？</h3></div></div>{!lessonsComplete && <p className="route-lock-note"><LockKeyhole size={13} /> 完成八个学习步骤后，这里就可以确认你的{song.kind === 'fingerstyle' ? '完整独奏' : '完整演奏和弹唱'}。</p>}<div className="route-checks"><button type="button" disabled={!lessonsComplete && !item.completionChecks.includes('playing')} className={item.completionChecks.includes('playing') ? 'route-check is-checked' : 'route-check'} onClick={() => onRoute('playing')}><span className="route-check-icon">{item.completionChecks.includes('playing') ? <Check size={16} /> : <Guitar size={16} />}</span><span><strong>{song.kind === 'fingerstyle' ? '完整独奏' : '完整演奏'}</strong><small>{item.completionChecks.includes('playing') ? '已由你确认完成 · 点击可撤销' : song.kind === 'fingerstyle' ? '按参考编配从头到尾弹完独奏' : '不间断弹完整首器乐部分'}</small></span></button>{song.kind === 'singalong' && <button type="button" disabled={!lessonsComplete && !item.completionChecks.includes('singing')} className={item.completionChecks.includes('singing') ? 'route-check is-checked' : 'route-check'} onClick={() => onRoute('singing')}><span className="route-check-icon">{item.completionChecks.includes('singing') ? <Check size={16} /> : <AudioLines size={16} />}</span><span><strong>完整弹唱</strong><small>{item.completionChecks.includes('singing') ? '已由你确认完成 · 点击可撤销' : '边弹伴奏，边唱完整首歌曲'}</small></span></button>}</div>{isSongCompleted(song, item) && <div className="song-done-note"><Sparkles size={16} /> 太好了，《{song.title}》已经完整收进你的曲目里。</div>}</div>
-    <div className="detail-actions"><button className="button button--primary" type="button" onClick={started ? onPractice : onStart}>{started ? '继续这一小步' : '从第一步开始'} <ArrowRight size={16} /></button><span>课程以慢速和分段练习，最后回到完整原曲。</span></div>
+    <div className="route-confirmations"><div className="section-heading"><div><span className="eyebrow">完成后自己确认</span><h3>你已经能从头到尾完成了吗？</h3></div></div>{!lessonsComplete && <p className="route-lock-note"><LockKeyhole size={13} /> 完成八个学习步骤后，这里就可以确认你的{song.kind === 'fingerstyle' ? '完整独奏' : '完整演奏和弹唱'}。</p>}<div className="route-checks"><Button type="button" disabled={!lessonsComplete && !item.completionChecks.includes('playing')} className={item.completionChecks.includes('playing') ? 'route-check is-checked' : 'route-check'} onClick={() => onRoute('playing')}><span className="route-check-icon">{item.completionChecks.includes('playing') ? <Check size={16} /> : <Guitar size={16} />}</span><span><strong>{song.kind === 'fingerstyle' ? '完整独奏' : '完整演奏'}</strong><small>{item.completionChecks.includes('playing') ? '已由你确认完成 · 点击可撤销' : song.kind === 'fingerstyle' ? '按参考编配从头到尾弹完独奏' : '不间断弹完整首器乐部分'}</small></span></Button>{song.kind === 'singalong' && <Button type="button" disabled={!lessonsComplete && !item.completionChecks.includes('singing')} className={item.completionChecks.includes('singing') ? 'route-check is-checked' : 'route-check'} onClick={() => onRoute('singing')}><span className="route-check-icon">{item.completionChecks.includes('singing') ? <Check size={16} /> : <AudioLines size={16} />}</span><span><strong>完整弹唱</strong><small>{item.completionChecks.includes('singing') ? '已由你确认完成 · 点击可撤销' : '边弹伴奏，边唱完整首歌曲'}</small></span></Button>}</div>{isSongCompleted(song, item) && <div className="song-done-note"><Sparkles size={16} /> 太好了，《{song.title}》已经完整收进你的曲目里。</div>}</div>
+    <div className="detail-actions"><Button className="button button--primary" type="button" onClick={started ? onPractice : onStart}>{started ? '继续这一小步' : '从第一步开始'} <ArrowRight size={16} /></Button><span>课程以慢速和分段练习，最后回到完整原曲。</span></div>
   </div>
 }
 
 function FullScorePage({ song, onBack, onPractice, initialBar, initialVisit, onOpenLesson }: { song: Song; onBack: () => void; onPractice: () => void; initialBar?: number; initialVisit: number; onOpenLesson: (stage: number, bar: number, visit: number) => void }) {
   return <div className="page-content complete-score-page">
-    <div className="complete-score-actions"><button className="button button--secondary" type="button" onClick={onBack}><ArrowLeft size={15} />返回歌曲课程</button><button className="button button--secondary" type="button" onClick={onPractice}>继续分段练习 <ArrowRight size={15} /></button></div>
+    <div className="complete-score-actions"><Button className="button button--secondary" type="button" onClick={onBack}><ArrowLeft size={15} />返回歌曲课程</Button><Button className="button button--secondary" type="button" onClick={onPractice}>继续分段练习 <ArrowRight size={15} /></Button></div>
     <p className="complete-score-intro">旧版待核对转录：High-G · 4/4 · ♩=90 · 45 个印刷小节。其音符和节奏未经完整核对，暂不作为新版课程的目标成品。</p>
     <ScorePlayer song={song} standalone continuous initialBar={initialBar} initialVisit={initialVisit} onOpenLesson={onOpenLesson} />
   </div>
@@ -717,16 +724,16 @@ function SettingsPage({ progress, deepSeek, importInput, importMessage, onExport
     {COURSES_VISIBLE && <>
       <p className="course-intro">此浏览器有 {progress.history.length} 次课程练习记录。课程备份不包含生成路线，路线可在详情中下载。</p>
       <div className="settings-group"><span className="settings-group-title">数据与备份</span>
-        <button className="settings-row" type="button" onClick={onExport}><span className="settings-row-icon"><Download size={18} /></span><span className="settings-row-copy"><strong>导出学习进度</strong><small>保存为 JSON 备份文件</small></span><ChevronRight size={17} /></button>
-        <button className="settings-row" type="button" onClick={() => importInput.current?.click()}><span className="settings-row-icon"><Upload size={18} /></span><span className="settings-row-copy"><strong>导入学习进度</strong><small>从另一台设备恢复备份</small></span><ChevronRight size={17} /></button>
+        <Button className="settings-row" type="button" onClick={onExport}><span className="settings-row-icon"><Download size={18} /></span><span className="settings-row-copy"><strong>导出学习进度</strong><small>保存为 JSON 备份文件</small></span><ChevronRight size={17} /></Button>
+        <Button className="settings-row" type="button" onClick={() => importInput.current?.click()}><span className="settings-row-icon"><Upload size={18} /></span><span className="settings-row-copy"><strong>导入学习进度</strong><small>从另一台设备恢复备份</small></span><ChevronRight size={17} /></Button>
         <input ref={importInput} className="visually-hidden" type="file" accept="application/json,.json" aria-label="选择拾艺学习进度备份文件" onChange={(event) => { void onImport(event.target.files?.[0]); event.currentTarget.value = '' }} />
         {importMessage && <p className="import-message" role="status">{importMessage}</p>}
-        <button className="settings-row settings-row--danger" type="button" onClick={onClear}><span className="settings-row-icon"><RotateCcw size={18} /></span><span className="settings-row-copy"><strong>清空课程进度</strong><small>操作无法撤销，建议先导出备份</small></span><ChevronRight size={17} /></button>
+        <Button className="settings-row settings-row--danger" type="button" onClick={onClear}><span className="settings-row-icon"><RotateCcw size={18} /></span><span className="settings-row-copy"><strong>清空课程进度</strong><small>操作无法撤销，建议先导出备份</small></span><ChevronRight size={17} /></Button>
       </div>
     </>}
     <div className="settings-group"><span className="settings-group-title">使用体验</span>
       <div className="settings-row settings-row--static"><span className="settings-row-icon"><BookOpen size={18} /></span><span className="settings-row-copy"><strong>离线学习</strong><small>已保存的路线可离线查看</small></span><span className="settings-value-pill">已开启</span></div>
-      <button className="settings-row" type="button" onClick={() => { if (installPrompt) void install(); else setInstallHint('在浏览器菜单中选择“添加到主屏幕”，即可像 App 一样打开。') }}><span className="settings-row-icon"><Download size={18} /></span><span className="settings-row-copy"><strong>添加到主屏幕</strong><small>把拾艺放到桌面，学习时更方便</small></span><ChevronRight size={17} /></button>
+      <Button className="settings-row" type="button" onClick={() => { if (installPrompt) void install(); else setInstallHint('在浏览器菜单中选择“添加到主屏幕”，即可像 App 一样打开。') }}><span className="settings-row-icon"><Download size={18} /></span><span className="settings-row-copy"><strong>添加到主屏幕</strong><small>把拾艺放到桌面，学习时更方便</small></span><ChevronRight size={17} /></Button>
       {installHint && <p className="import-message" role="status">{installHint}</p>}
     </div>
     <div className="settings-about"><Brand />{COURSES_VISIBLE && <p>课程中的图示和练习说明为拾艺自制，未收录完整歌词或原唱录音。听歌请前往官方音乐平台。</p>}<span>拾艺 v0.2 · 技能学习手册</span></div>
@@ -739,7 +746,7 @@ function FeedbackDialog({ onSelect, onClose, taskTitle }: { onSelect: (feedback:
     { feedback: 'hard', title: '有点困难', detail: '下次先温习一下', Icon: RotateCcw },
     { feedback: 'not_mastered', title: '还没掌握', detail: '帮我把练习再拆小', Icon: Sprout },
   ]
-  return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><section className="feedback-dialog" role="dialog" aria-modal="true" aria-labelledby="feedback-title"><button className="modal-close icon-button" type="button" aria-label="关闭" onClick={onClose}><X size={18} /></button><span className="feedback-spark"><Sparkles size={20} /></span><span className="eyebrow">刚刚完成</span><h2 id="feedback-title">{taskTitle}</h2><p>今天练起来感觉怎么样？</p><div className="feedback-options">{choices.map(({ feedback, title, detail, Icon }) => <button className="feedback-choice" key={feedback} type="button" onClick={() => onSelect(feedback)}><span><Icon size={18} /></span><span><strong>{title}</strong><small>{detail}</small></span><ChevronRight size={16} /></button>)}</div></section></div>
+  return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><section className="feedback-dialog" role="dialog" aria-modal="true" aria-labelledby="feedback-title"><Button className="modal-close icon-button" type="button" aria-label="关闭" onClick={onClose}><X size={18} /></Button><span className="feedback-spark"><Sparkles size={20} /></span><span className="eyebrow">刚刚完成</span><h2 id="feedback-title">{taskTitle}</h2><p>今天练起来感觉怎么样？</p><div className="feedback-options">{choices.map(({ feedback, title, detail, Icon }) => <Button className="feedback-choice" key={feedback} type="button" onClick={() => onSelect(feedback)}><span><Icon size={18} /></span><span><strong>{title}</strong><small>{detail}</small></span><ChevronRight size={16} /></Button>)}</div></section></div>
 }
 
 function feedbackLabel(value: TaskFeedback) {
