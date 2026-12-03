@@ -44,9 +44,10 @@ textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--primary
 .roadmap-intro .roadmap-heading { font-size: 4rem; }
 .topic-form { max-width: 760px; }
 .topic-composer { border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
-.topic-composer:focus-within { border-color: var(--primary); }
-.topic-composer textarea { display: block; width: calc(100% - 20px); min-height: 84px; margin: 10px 10px 0; padding: 11px 12px 3px; resize: vertical; border: 0; border-radius: 6px; color: var(--ink); background: transparent; font-size: 1.0625rem; line-height: 1.65; caret-color: var(--primary); }
-.topic-composer textarea::placeholder { color: var(--muted-2); }
+.topic-field { margin: 10px 10px 0; border-color: transparent; border-radius: 8px; }
+.topic-input { min-height: 84px; padding: 10px 11px 2px; border: 0; border-radius: inherit; font-size: 1.0625rem; line-height: 1.65; }
+.topic-input:focus-visible { outline: none; }
+.topic-input::placeholder { color: var(--muted-2); }
 .topic-actions { display: flex; min-height: 64px; align-items: center; justify-content: flex-end; gap: 12px; padding: 7px 11px 11px; }
 .topic-actions > span { color: var(--muted); font-size: .8125rem; }
 .site-main--routes .button { min-height: 44px; white-space: nowrap; }
@@ -164,7 +165,7 @@ textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--primary
   .roadmap-intro { gap: 18px; padding-block: 25px 21px; }
   .roadmap-intro .roadmap-heading { font-size: 2.55rem; }
   .roadmap-heading { font-size: 2rem; }
-  .topic-composer textarea { font-size: 1rem; }
+  .topic-input { font-size: 1rem; }
   .home-courses { grid-template-columns: 1fr; }
   .home-courses a { min-height: 72px; }
   .generation-page { padding-top: 0; }

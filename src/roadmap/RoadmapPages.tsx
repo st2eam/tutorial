@@ -2,6 +2,7 @@ import { useRef, useState, type FormEvent } from 'react'
 import { ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, Check, ChevronRight, Download, Guitar, Music2, Pencil, Trash2, X } from 'lucide-react'
 import { COURSES_VISIBLE } from '../courseVisibility'
 import { Button, ButtonLink } from '../beui/Button'
+import { Textarea } from '../beui/components/motion/input'
 import { RoadmapEditor, type RoadmapEditorAction } from './RoadmapEditor'
 import { localCourseLinks } from './localCourses'
 import { TOPIC_LIMIT, TopicSchema, type GenerationFailure, type Roadmap, type SavedRoadmap } from './schema'
@@ -39,7 +40,7 @@ export function RoadmapHome({ topic, onTopic, onStart, hasKey, online, busy, ent
       <h1 className="roadmap-heading" id="page-heading">你想学什么？</h1>
       <form className="topic-form" onSubmit={submit}>
         <div className="topic-composer">
-          <textarea ref={input} aria-labelledby="page-heading" placeholder="例如：从零开始学摄影，能拍好人像" name="topic" rows={3} maxLength={TOPIC_LIMIT} value={topic} onChange={(event) => onTopic(event.target.value)} required />
+          <Textarea ref={input} aria-labelledby="page-heading" placeholder="例如：从零开始学摄影，能拍好人像" name="topic" rows={3} maxLength={TOPIC_LIMIT} value={topic} onChange={onTopic} required classNames={{ field: 'topic-field', input: 'topic-input' }} />
           <div className="topic-actions">
             {!online && <span role="status">离线时无法生成</span>}
             {busy ? <ButtonLink className="button button--primary" href="#/generate">查看生成进度 <ArrowRight size={17} aria-hidden="true" /></ButtonLink>

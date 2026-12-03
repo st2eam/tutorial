@@ -13,8 +13,10 @@ import {
   useId,
   useRef,
   useState,
+  type ChangeEvent,
   type InputHTMLAttributes,
   type ReactNode,
+  type TextareaHTMLAttributes,
 } from "react";
 import { EASE_OUT } from "../../lib/ease";
 import { cn } from "../../lib/utils";
@@ -38,10 +40,9 @@ export type InputClassNames = {
   errorMessage?: string;
 };
 
-export interface InputProps extends Omit<
-  InputHTMLAttributes<HTMLInputElement>,
-  "value" | "defaultValue" | "onChange"
-> {
+type FieldOptions = {
+  id?: string;
+  disabled?: boolean;
   /** Text shown above the field and tied to it as its label. */
   label?: string;
   /** The field text, for controlled use. */
@@ -64,30 +65,39 @@ export interface InputProps extends Omit<
   className?: string;
   /** Classes for the root, label, field, input, icons and error message. */
   classNames?: InputClassNames;
+};
+
+export type InputProps = FieldOptions & Omit<InputHTMLAttributes<HTMLInputElement>, keyof FieldOptions>;
+export type TextareaProps = FieldOptions & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, keyof FieldOptions>;
+
+type ControlProps = {
+  id: string;
+  value: string;
+  disabled?: boolean;
+  "aria-invalid"?: boolean;
+  "aria-describedby"?: string;
+  className: string;
+  onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => void;
+};
+
+function splitFieldProps<T extends FieldOptions>({
+  id, disabled, label, value, defaultValue, onChange, error, reserveErrorLine,
+  success, leftIcon, rightIcon, className, classNames, ...nativeProps
+}: T) {
+  return {
+    field: { id, disabled, label, value, defaultValue, onChange, error, reserveErrorLine, success, leftIcon, rightIcon, className, classNames },
+    nativeProps,
+  };
 }
 
-export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
-  {
-    label,
-    value: valueProp,
-    defaultValue,
-    onChange,
-    onFocus,
-    onBlur,
-    error,
-    reserveErrorLine = false,
-    success,
-    leftIcon,
-    rightIcon,
-    className,
-    classNames,
-    disabled,
-    id: idProp,
-    type,
-    ...rest
-  },
-  ref,
-) {
+function InputField({
+  label, value: valueProp, defaultValue, onChange, error, reserveErrorLine = false,
+  success, leftIcon, rightIcon, className, classNames, disabled, id: idProp, multiline,
+  children,
+}: FieldOptions & {
+  multiline?: boolean;
+  children: (props: ControlProps, setFocused: (focused: boolean) => void) => ReactNode;
+}) {
   const reactId = useId();
   const id = idProp ?? reactId;
   const reduce = useReducedMotion();
@@ -149,8 +159,8 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
                 : "idle"
         }
         className={cn(
-          "relative h-11 overflow-hidden rounded-full border transition-colors duration-200",
-          "border-border",
+          "relative border border-border transition-colors duration-200",
+          multiline ? "rounded-xl" : "h-11 overflow-hidden rounded-full",
           focused && !hasError && "border-foreground/40 ring-2 ring-ring/40",
           hasError && "border-destructive ring-2 ring-destructive/25",
           disabled && "opacity-60",
@@ -168,33 +178,23 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
           </span>
         ) : null}
 
-        <input
-          ref={ref}
-          id={id}
-          type={type}
-          value={value}
-          disabled={disabled}
-          aria-invalid={hasError || undefined}
-          aria-describedby={errorMessage ? `${id}-error` : undefined}
-          {...rest}
-          onChange={(e) => handleChange(e.target.value)}
-          onFocus={(event) => {
-            setFocused(true);
-            onFocus?.(event);
-          }}
-          onBlur={(event) => {
-            setFocused(false);
-            onBlur?.(event);
-          }}
-          className={cn(
-            "peer h-full w-full bg-transparent text-base leading-6 text-foreground caret-foreground outline-none",
+        {children({
+          id,
+          value,
+          disabled,
+          "aria-invalid": hasError || undefined,
+          "aria-describedby": errorMessage ? `${id}-error` : undefined,
+          onChange: (event) => handleChange(event.target.value),
+          className: cn(
+            "peer w-full bg-transparent text-base leading-6 text-foreground caret-foreground outline-none",
+            multiline ? "block resize-y py-2" : "h-full",
             "placeholder:text-muted-foreground/60",
             leftIcon ? "pl-10" : "pl-3.5",
             rightSlot || success ? "pr-10" : "pr-3.5",
             disabled && "cursor-not-allowed",
             classNames?.input,
-          )}
-        />
+          ),
+        }, setFocused)}
 
         {success ? (
           <motion.svg
@@ -258,4 +258,25 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
       </div>
     </div>
   );
+}
+
+export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(props, ref) {
+  const { field, nativeProps: { onFocus, onBlur, ...nativeProps } } = splitFieldProps(props);
+  return <InputField {...field}>{(controlProps, setFocused) => (
+    <input {...controlProps} {...nativeProps} ref={ref}
+      onFocus={(event) => { setFocused(true); onFocus?.(event); }}
+      onBlur={(event) => { setFocused(false); onBlur?.(event); }}
+    />
+  )}</InputField>;
+});
+
+// Local multiline adaptation of the same beUI field, retaining native textarea behavior.
+export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function Textarea(props, ref) {
+  const { field, nativeProps: { onFocus, onBlur, ...nativeProps } } = splitFieldProps(props);
+  return <InputField {...field} multiline>{(controlProps, setFocused) => (
+    <textarea {...controlProps} {...nativeProps} ref={ref}
+      onFocus={(event) => { setFocused(true); onFocus?.(event); }}
+      onBlur={(event) => { setFocused(false); onBlur?.(event); }}
+    />
+  )}</InputField>;
 });
