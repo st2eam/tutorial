@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Button } from '../beui/Button'
 import { Input } from '../beui/components/motion/input'
-import { RoadmapDraftSchema, RoadmapNodeSchema, type Roadmap, type RoadmapNode } from './schema'
+import { RoadmapDraftLevelSchema, RoadmapDraftSchema, type Roadmap, type RoadmapLevel } from './schema'
 
-export type RoadmapEditorAction = { kind: 'route' | 'delete' } | { kind: 'node'; node: RoadmapNode }
+export type RoadmapEditorAction = { kind: 'route' | 'delete' } | { kind: 'level'; level: RoadmapLevel }
 
 const routeFields = RoadmapDraftSchema.shape
 const stageTitle = routeFields.stages.element.shape.title
-const nodeFields = RoadmapNodeSchema.shape
+const levelFields = RoadmapDraftLevelSchema.shape
 
 export function RoadmapEditor({ action, roadmap, onClose, onEdit, onDelete }: {
   action: RoadmapEditorAction; roadmap: Roadmap; onClose: () => void;
@@ -19,15 +19,15 @@ export function RoadmapEditor({ action, roadmap, onClose, onEdit, onDelete }: {
   const [error, setError] = useState('')
   const [baseline] = useState(roadmap)
   const deleting = action.kind === 'delete'
-  const node = action.kind === 'node' ? action.node : undefined
-  const title = deleting ? '删除路线？' : node ? '编辑节点' : '编辑路线'
-  const fields = deleting ? [] : node ? [
-    { name: 'title', label: '节点名称', value: node.title, limit: nodeFields.title.maxLength },
-    { name: 'outcome', label: '学习成果', value: node.outcome, limit: nodeFields.outcome.maxLength, multiline: true },
-    { name: 'exercise', label: '练习', value: node.exercise, limit: nodeFields.exercise.maxLength, multiline: true },
-    { name: 'success', label: '完成标准', value: node.success, limit: nodeFields.success.maxLength, multiline: true },
-    { name: 'review', label: '复习', value: node.review, limit: nodeFields.review.maxLength, multiline: true },
-  ] : [
+  const level = action.kind === 'level' ? action.level : undefined
+  const title = deleting ? '删除路线？' : level ? '编辑等级' : '编辑路线'
+  const fields = deleting ? [] : level ? [
+    { name: 'title', label: '等级名称', value: level.title, limit: levelFields.title.maxLength },
+    { name: 'outcome', label: '学习成果', value: level.outcome, limit: levelFields.outcome.maxLength, multiline: true },
+    { name: 'exercise', label: '练习', value: level.exercise, limit: levelFields.exercise.maxLength, multiline: true },
+    { name: 'success', label: '完成标准', value: level.success, limit: levelFields.success.maxLength, multiline: true },
+    { name: 'review', label: '复习', value: level.review, limit: levelFields.review.maxLength, multiline: true },
+  ].filter(({ value }) => value !== undefined) : [
     { name: 'title', label: '路线名称', value: baseline.title, limit: routeFields.title.maxLength },
     { name: 'goal', label: '学习目标', value: baseline.goal, limit: routeFields.goal.maxLength, multiline: true },
     ...baseline.stages.map((stage, index) => ({ name: `stage-${stage.id}`, label: `第 ${index + 1} 阶段名称`, value: stage.title, limit: stageTitle.maxLength })),
@@ -54,10 +54,10 @@ export function RoadmapEditor({ action, roadmap, onClose, onEdit, onDelete }: {
     setBusy(true)
     setError('')
     const success = deleting ? await onDelete() : await onEdit((stored) => {
-      if (node) return {
+      if (level) return {
         ...stored,
         stages: stored.stages.map((stage) => ({
-          ...stage, nodes: stage.nodes.map((item) => item.id === node.id ? { ...item, ...changes } : item),
+          ...stage, levels: stage.levels.map((item) => item.id === level.id ? { ...item, ...changes } : item),
         })),
       }
       return {

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { requestRoadmap, type SearchSummary } from './client'
 import { DeepSeekKeySchema } from './credentials'
-import { previewKey, summarizeNode, type RoadmapPreview } from './deepSeekStream'
+import { previewKey, type RoadmapPreview } from './deepSeekStream'
 import { deleteRoadmap, loadRoadmaps, saveRoadmap, updateRoadmap } from './storage'
 import { GenerationError, TopicSchema, type GenerationFailure, type Roadmap, type SavedRoadmap } from './schema'
 
@@ -11,7 +11,7 @@ export type GenerationStage = 'idle' | 'searching' | 'planning' | 'saving' | 'er
 export type GenerationProgress = {
   search?: SearchSummary
   preview: Record<string, RoadmapPreview>
-  plan?: { stages: number; nodes: number; first?: string }
+  plan?: { stages: number; levels: number; first?: string }
   saved?: boolean
   latestId?: string
 }
@@ -141,18 +141,9 @@ export function useRoadmaps() {
         controller.signal.throwIfAborted()
         window.clearTimeout(timeout)
         const id = crypto.randomUUID()
-        const nodes = roadmap.stages.flatMap(({ nodes }) => nodes)
-        const first = nodes.find(({ optional, prerequisites }) => !optional && prerequisites.length === 0)?.title
-        const items: RoadmapPreview[] = [
-          { kind: 'title', text: roadmap.title },
-          { kind: 'goal', text: roadmap.goal },
-          ...roadmap.stages.flatMap(({ title, nodes }, stage): RoadmapPreview[] => [
-            { kind: 'stage', stage, text: title },
-            ...nodes.map((item, node): RoadmapPreview => ({ kind: 'node', stage, node, complete: true, fields: summarizeNode(item) })),
-          ]),
-        ]
-        const preview = Object.fromEntries(items.map((item) => [previewKey(item), item]))
-        setGeneration((current) => ({ ...current, preview, plan: { stages: roadmap.stages.length, nodes: nodes.length, first } }))
+        const levels = roadmap.stages.flatMap(({ levels }) => levels)
+        const first = levels.find(({ optional, prerequisites }) => !optional && prerequisites.length === 0)?.title
+        setGeneration((current) => ({ ...current, preview: {}, plan: { stages: roadmap.stages.length, levels: levels.length, first } }))
         setStage('saving')
         const saved = await persistNew({ id, roadmap, topic: input.data, completed: [], createdAt: new Date().toISOString() })
         try { sessionStorage.removeItem(DRAFT_KEY) } catch { /* The result is not stored in sessionStorage. */ }

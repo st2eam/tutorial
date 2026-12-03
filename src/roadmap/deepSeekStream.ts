@@ -1,6 +1,6 @@
 import { JSONParser } from '@streamparser/json'
 import { z } from 'zod'
-import { GenerationError, RoadmapDraftSchema, RoadmapNodeSchema, type RoadmapNode } from './schema'
+import { GenerationError, MAX_LEVELS, MAX_LEVELS_PER_STAGE, MAX_STAGES, RoadmapDraftLevelSchema, RoadmapDraftSchema, type RoadmapDraftLevel } from './schema'
 
 const FRAME_LIMIT = 256_000
 const ANSWER_LIMIT = 128_000
@@ -12,22 +12,22 @@ const chunkSchema = z.object({ choices: z.array(z.object({
 const refusal = z.strictObject({ refusal: z.literal(true) })
 
 export const previewFields = ['title', 'outcome', 'exercise', 'success'] as const
-export type NodeSummary = Pick<RoadmapNode, typeof previewFields[number]>
-export type NodePreview = { kind: 'node'; stage: number; node: number } & (
-  | { complete: false; fields: Partial<NodeSummary> }
-  | { complete: true; fields: NodeSummary }
+type LevelSummary = Pick<RoadmapDraftLevel, typeof previewFields[number]>
+export type LevelPreview = { kind: 'level'; stage: number; level: number } & (
+  | { complete: false; fields: Partial<LevelSummary> }
+  | { complete: true; fields: LevelSummary }
 )
 export type RoadmapPreview =
   | { kind: 'title' | 'goal'; text: string }
   | { kind: 'stage'; stage: number; text: string }
-  | NodePreview
+  | LevelPreview
 
-export function summarizeNode({ title, outcome, exercise, success }: RoadmapNode): NodeSummary {
+function summarizeLevel({ title, outcome, exercise, success }: RoadmapDraftLevel): LevelSummary {
   return { title, outcome, exercise, success }
 }
 
 export function previewKey(item: RoadmapPreview): string {
-  if (item.kind === 'node') return `node-${item.stage}-${item.node}`
+  if (item.kind === 'level') return `level-${item.stage}-${item.level}`
   if (item.kind === 'stage') return `stage-${item.stage}`
   return item.kind
 }
@@ -35,20 +35,20 @@ export function previewKey(item: RoadmapPreview): string {
 const stageSchema = RoadmapDraftSchema.shape.stages.element
 
 function previews(onPreview: (preview: RoadmapPreview) => void) {
-  const nodePath = '$.stages.*.nodes.*'
+  const levelPath = '$.stages.*.levels.*'
   const parser = new JSONParser({
-    paths: ['$.title', '$.goal', '$.stages.*.title', nodePath, ...previewFields.map((field) => `${nodePath}.${field}`)],
+    paths: ['$.title', '$.goal', '$.stages.*.title', levelPath, ...previewFields.map((field) => `${levelPath}.${field}`)],
     keepStack: false,
     emitPartialTokens: true,
     emitPartialValues: true,
   })
   const labels = new Map<string, string>()
-  const nodes = new Map<string, NodePreview>()
+  const levels = new Map<string, LevelPreview>()
   let failed = false
   let trailingSurrogate = ''
   parser.onError = () => { failed = true }
 
-  function label(update: Exclude<RoadmapPreview, NodePreview>, maxLength: number | null) {
+  function label(update: Exclude<RoadmapPreview, LevelPreview>, maxLength: number | null) {
     const key = previewKey(update)
     if (!update.text || (maxLength !== null && update.text.length > maxLength) || labels.get(key) === update.text) return
     labels.set(key, update.text)
@@ -62,31 +62,31 @@ function previews(onPreview: (preview: RoadmapPreview) => void) {
       return
     }
     const stage = stack[2]?.key
-    if (typeof stage !== 'number' || stage < 0 || stage >= 6) return
+    if (typeof stage !== 'number' || stage < 0 || stage >= MAX_STAGES) return
     if (stack.length === 3 && key === 'title') {
       label({ kind: 'stage', stage, text }, stageSchema.shape.title.maxLength)
       return
     }
-    const node = stack.length === 4 ? key : stack[4]?.key
-    if (typeof node !== 'number' || node < 0 || node >= 6) return
+    const level = stack.length === 4 ? key : stack[4]?.key
+    if (typeof level !== 'number' || level < 0 || level >= MAX_LEVELS_PER_STAGE) return
 
-    const position = { kind: 'node' as const, stage, node }
+    const position = { kind: 'level' as const, stage, level }
     const path = previewKey({ ...position, complete: false, fields: {} })
-    const current = nodes.get(path)
-    if (current?.complete || (!current && nodes.size >= 24)) return
-    let update: NodePreview
+    const current = levels.get(path)
+    if (current?.complete || (!current && levels.size >= MAX_LEVELS)) return
+    let update: LevelPreview
     if (stack.length === 4 && !partial) {
-      const parsed = RoadmapNodeSchema.safeParse(value)
+      const parsed = RoadmapDraftLevelSchema.safeParse(value)
       if (!parsed.success) return
-      update = { ...position, complete: true, fields: summarizeNode(parsed.data) }
+      update = { ...position, complete: true, fields: summarizeLevel(parsed.data) }
     } else {
       const field = previewFields.find((field) => field === key)
       if (stack.length !== 5 || !field || !text || text === current?.fields[field]) return
-      const maxLength = RoadmapNodeSchema.shape[field].maxLength
+      const maxLength = RoadmapDraftLevelSchema.shape[field].maxLength
       if (maxLength !== null && text.length > maxLength) return
       update = { ...position, complete: false, fields: { ...current?.fields, [field]: text } }
     }
-    nodes.set(path, update)
+    levels.set(path, update)
     onPreview(update)
   }
   return (fragment: string) => {

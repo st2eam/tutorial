@@ -13,9 +13,11 @@ import { InteractivePractice } from './components/InteractivePractice'
 import { findInteractiveCourse, INTERACTIVE_COURSES } from './data/interactive-course'
 import { COURSES_VISIBLE } from './courseVisibility'
 import { DeepSeekSettings } from './roadmap/DeepSeekSettings'
-import { RoadmapDetail, RoadmapGeneration, RoadmapHome } from './roadmap/RoadmapPages'
-import { ExampleRoadmap } from './roadmap/ExampleRoadmapPage'
-import { ExampleLevelZero } from './roadmap/ExampleLevelZero'
+import { RoadmapGeneration, RoadmapHome, SavedRoadmapPage } from './roadmap/RoadmapPages'
+import { RoadmapOverview } from './roadmap/ExampleRoadmapPage'
+import { RoadmapLevelPage } from './roadmap/ExampleLevelZero'
+import { featuredRoadmap } from './roadmap/exampleRoadmap'
+import { exampleLinks } from './roadmap/roadmapNavigation'
 import { useRoadmaps } from './roadmap/useRoadmaps'
 import {
   currentGuidedLesson, currentTask, emptyProgress, exportBackup, getGuidedProgress, getSongProgress,
@@ -192,10 +194,12 @@ function App() {
   const [selectedGuidedCourseId, setSelectedGuidedCourseId] = useState<string | null>(() => initialRoute.page === 'guided-course' ? initialRoute.id ?? null : null)
   const [selectedWorkshopId, setSelectedWorkshopId] = useState<string | null>(() => initialRoute.page === 'workshop' ? initialRoute.id ?? null : null)
   const [selectedRoadmapId, setSelectedRoadmapId] = useState(initialRoute.page === 'roadmap' ? initialRoute.id : undefined)
+  const [selectedRoadmapLevel, setSelectedRoadmapLevel] = useState(initialRoute.levelId)
   const [exampleLevel, setExampleLevel] = useState(initialRoute.page === 'example-level' ? Number(initialRoute.id) : 0)
   const roadmaps = useRoadmaps()
   const selectedRoadmap = roadmaps.entries.find(({ id }) => id === selectedRoadmapId)
-  const view = `${page}:${page === 'example-level' ? exampleLevel : selectedRoadmapId ?? ''}`
+  const roadmapView = selectedRoadmapLevel === undefined ? selectedRoadmapId : `${selectedRoadmapId}/level/${selectedRoadmapLevel}`
+  const view = `${page}:${page === 'example-level' ? exampleLevel : roadmapView ?? ''}`
   const previousView = useRef(view)
   const main = useRef<HTMLElement>(null)
   const [feedbackOpen, setFeedbackOpen] = useState(false)
@@ -220,6 +224,7 @@ function App() {
       if (route.page === 'guided-course') setSelectedGuidedCourseId(route.id ?? null)
       if (route.page === 'workshop') setSelectedWorkshopId(route.id ?? null)
       setSelectedRoadmapId(route.page === 'roadmap' ? route.id : undefined)
+      setSelectedRoadmapLevel(route.levelId)
       if (route.page === 'example-level') setExampleLevel(Number(route.id))
     }
     if (readRoute().hiddenCourse) sync()
@@ -386,10 +391,10 @@ function App() {
       <div className="main-column">
         {!isRoadmapPage && <header className="page-topline"><h1>{pageTitle(page, activeSong, selectedSong, selectedGuidedCourse, activeGuidedCourse, lessonStage, findSkill(selectedSkillId)?.title)}</h1></header>}
         {page === 'home' && <RoadmapHome topic={roadmaps.topic} onTopic={roadmaps.setTopic} onStart={() => startGeneration(roadmaps.topic)} hasKey={roadmaps.hasKey} online={online} busy={generationBusy} entries={roadmaps.entries} readError={roadmaps.readError} hasStarted={hasStarted} />}
-        {page === 'example' && <ExampleRoadmap />}
-        {(page === 'example-level-0' || page === 'example-level') && <ExampleLevelZero number={page === 'example-level-0' ? 0 : exampleLevel} />}
+        {page === 'example' && <RoadmapOverview roadmap={featuredRoadmap} links={exampleLinks} />}
+        {(page === 'example-level-0' || page === 'example-level') && <RoadmapLevelPage key={view} roadmap={featuredRoadmap} links={exampleLinks} levelId={`level-${page === 'example-level-0' ? 0 : exampleLevel}`} label="拾艺原创路线" online={online} />}
         {page === 'generate' && <RoadmapGeneration topic={roadmaps.generationTopic} stage={roadmaps.stage} generation={roadmaps.generation} failure={roadmaps.failure} hasKey={roadmaps.hasKey} online={online} latestId={roadmaps.latestId} retry={() => startGeneration(roadmaps.generationTopic)} cancel={roadmaps.cancel} />}
-        {page === 'roadmap' && (selectedRoadmap ? <RoadmapDetail key={selectedRoadmap.id} entry={selectedRoadmap} online={online}
+        {page === 'roadmap' && (selectedRoadmap ? <SavedRoadmapPage key={view} entry={selectedRoadmap} levelId={selectedRoadmapLevel} online={online}
           unsaved={roadmaps.unsaved.includes(selectedRoadmap.id)} onToggle={(id) => roadmaps.toggle(selectedRoadmap, id)}
           onEdit={async (change) => {
             const saved = await roadmaps.edit(selectedRoadmap, change)
@@ -428,15 +433,20 @@ function App() {
   </div>
 }
 
-function readRoute(): { page: Page; id?: string; lessonStage?: number; bar?: number; visit?: number; hiddenCourse?: true } {
+function readRoute(): { page: Page; id?: string; levelId?: string; lessonStage?: number; bar?: number; visit?: number; hiddenCourse?: true } {
   const [routePath, rawQuery = ''] = window.location.hash.replace(/^#\/?/, '').split('?')
-  const [rawPage, rawId, rawStage] = routePath.split('/')
+  const [rawPage, rawId, rawStage, rawLevel, ...trailing] = routePath.split('/')
   const page = (PAGES as readonly string[]).includes(rawPage) ? rawPage as Page : 'home'
   if (!COURSES_VISIBLE && HIDDEN_COURSE_PAGES.includes(page)) return { page: 'home', hiddenCourse: true }
   if (page === 'songs') return { page: 'skill', id: 'ukulele' }
   const query = new URLSearchParams(rawQuery)
   let id: string | undefined
   try { id = rawId ? decodeURIComponent(rawId) : undefined } catch { return { page: 'home' } }
+  if (page === 'roadmap' && rawStage === 'level') {
+    let levelId = ''
+    try { if (rawLevel && !trailing.length) levelId = decodeURIComponent(rawLevel) } catch { /* An invalid level uses the not-found view. */ }
+    return { page, id, levelId }
+  }
   const parsedBar = Number(query.get('bar'))
   const parsedVisit = Number(query.get('visit'))
   const bar = Number.isInteger(parsedBar) && parsedBar >= 1 && parsedBar <= 45 ? parsedBar : undefined

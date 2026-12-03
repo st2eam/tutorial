@@ -1,6 +1,6 @@
-import type { Roadmap } from './schema'
+import { ROADMAP_VERSION, type LegacyRoadmap, type Roadmap, type RoadmapDraftLevel } from './schema'
 
-export const exampleRoadmap: Roadmap = {
+export const legacyRoadmap: LegacyRoadmap = {
   version: 1,
   title: '从零做一个个人网站',
   goal: '做出包含自我介绍、作品和联系方式的响应式网页，并验证手机和桌面都能使用。',
@@ -40,3 +40,17 @@ export const exampleRoadmap: Roadmap = {
     ] },
   ],
 }
+
+export const exampleRoadmap = {
+  version: ROADMAP_VERSION,
+  title: legacyRoadmap.title,
+  goal: legacyRoadmap.goal,
+  sources: legacyRoadmap.sources,
+  stages: legacyRoadmap.stages.map(({ nodes, ...stage }) => ({
+    ...stage,
+    levels: nodes.map((node): RoadmapDraftLevel => ({
+      ...node,
+      modules: [{ id: 'learning', title: '学习要点', topics: [{ label: '阅读案例', detail: '阅读示例并解释它解决的问题。' }] }],
+    })),
+  })),
+} satisfies Roadmap

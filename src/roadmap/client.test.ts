@@ -39,11 +39,11 @@ describe('browser DeepSeek generation', () => {
     const requestSignal = signal()
     const result = requestRoadmap('sk-test', '学前端', requestSignal, onUpdate, fetchMock).then((value) => { resolved(); return value })
     const answer = JSON.stringify(draft)
-    const { title, outcome, exercise, success } = draft.stages[0].nodes[0]
+    const { title, outcome, exercise, success } = draft.stages[0].levels[0]
     const partialOutcome = outcome.slice(0, 6)
     const cut = answer.indexOf(outcome) + partialOutcome.length
-    const nodeEnd = answer.indexOf(JSON.stringify(draft.stages[0].nodes[0])) + JSON.stringify(draft.stages[0].nodes[0]).length
-    const position = { kind: 'node', stage: 0, node: 0 }
+    const levelEnd = answer.indexOf(JSON.stringify(draft.stages[0].levels[0])) + JSON.stringify(draft.stages[0].levels[0]).length
+    const position = { kind: 'level', stage: 0, level: 0 }
     const summary = { type: 'preview', preview: { ...position, complete: true, fields: { title, outcome, exercise, success } } }
     try {
       upstream.push(': keep-alive\r\n\r\n' + frame({ reasoning_content: 'PRIVATE-THOUGHT' }) + frame({ content: answer.slice(0, cut) }))
@@ -53,21 +53,24 @@ describe('browser DeepSeek generation', () => {
       expect(resolved).not.toHaveBeenCalled()
       expect(onUpdate.mock.calls[0]).toEqual([{ type: 'planning', search: { count: 2, titles: sources.map(({ title }) => title) } }])
 
-      upstream.push(frame({ content: answer.slice(cut, nodeEnd - 1) }))
+      const detail = draft.stages[0].levels[0].modules[0].topics[0].detail
+      const detailCut = answer.indexOf(detail) + Math.floor(detail.length / 2)
+      upstream.push(frame({ content: answer.slice(cut, detailCut) }))
+      upstream.push(frame({ content: answer.slice(detailCut, levelEnd - 1) }))
       await vi.waitFor(() => expect(onUpdate).toHaveBeenCalledWith({ type: 'preview', preview: { ...position, complete: false, fields: { title, outcome, exercise, success } } }))
       expect(onUpdate).not.toHaveBeenCalledWith(summary)
-      upstream.push(frame({ content: answer.slice(nodeEnd - 1, nodeEnd) }))
+      upstream.push(frame({ content: answer.slice(levelEnd - 1, levelEnd) }))
       await vi.waitFor(() => expect(onUpdate).toHaveBeenCalledWith(summary))
       expect(resolved).not.toHaveBeenCalled()
 
-      upstream.push(frame({ content: answer.slice(nodeEnd) }) + frame({}, 'stop') + end)
+      upstream.push(frame({ content: answer.slice(levelEnd) }) + frame({}, 'stop') + end)
       await expect(result).resolves.toEqual(exampleRoadmap)
     } finally {
       upstream.close()
       await result.catch(() => undefined)
     }
     expect(onUpdate).toHaveBeenCalledWith({ type: 'preview', preview: { kind: 'stage', stage: 0, text: draft.stages[0].title } })
-    expect(onUpdate.mock.calls.filter(([update]) => update.type === 'preview' && update.preview.kind === 'node' && update.preview.complete)).toHaveLength(5)
+    expect(onUpdate.mock.calls.filter(([update]) => update.type === 'preview' && update.preview.kind === 'level' && update.preview.complete)).toHaveLength(5)
     expect(JSON.stringify(onUpdate.mock.calls)).not.toContain('PRIVATE-THOUGHT')
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['https://api.deepseek.com/v1/tools/search', 'https://api.deepseek.com/chat/completions'])
     for (const [, init] of fetchMock.mock.calls) {
@@ -96,7 +99,7 @@ describe('browser DeepSeek generation', () => {
 
   it('preserves an emoji split across answer fragments', async () => {
     const withEmoji = structuredClone(draft)
-    const node = withEmoji.stages[0].nodes[0]
+    const node = withEmoji.stages[0].levels[0]
     node.outcome = `使用 🎸 完成练习。`
     const answer = JSON.stringify(withEmoji)
     const offset = answer.indexOf('🎸') + 1
@@ -105,19 +108,19 @@ describe('browser DeepSeek generation', () => {
     await requestRoadmap('test', '尤克里里', signal(), onUpdate, intercept(Response.json({ results }), sse(data)))
     expect(onUpdate).toHaveBeenCalledWith({
       type: 'preview', preview: {
-        kind: 'node', stage: 0, node: 0, complete: true,
+        kind: 'level', stage: 0, level: 0, complete: true,
         fields: { title: node.title, outcome: node.outcome, exercise: node.exercise, success: node.success },
       },
     })
   })
 
-  it('does not mark a malformed node complete', async () => {
+  it('does not mark a malformed level complete', async () => {
     const invalid = structuredClone(draft)
-    invalid.stages[0].nodes[0].resources = []
+    invalid.stages[0].levels[0].modules[0].topics = []
     const onUpdate = vi.fn()
     await expect(requestRoadmap('test', '前端', signal(), onUpdate, intercept(Response.json({ results }), sse(completion(invalid))))).rejects.toMatchObject({ code: 'invalid_result' })
     expect(onUpdate).not.toHaveBeenCalledWith({
-      type: 'preview', preview: expect.objectContaining({ kind: 'node', stage: 0, node: 0, complete: true }),
+      type: 'preview', preview: expect.objectContaining({ kind: 'level', stage: 0, level: 0, complete: true }),
     })
   })
 
@@ -171,7 +174,7 @@ describe('browser DeepSeek generation', () => {
 
   it.each(['prerequisite', 'source'])('validates %s references against the complete answer and search result', async (kind) => {
     const invalid = structuredClone(draft)
-    const node = invalid.stages[0].nodes[0]
+    const node = invalid.stages[0].levels[0]
     if (kind === 'prerequisite') node.prerequisites = ['missing']
     else node.resources[0].sourceId = 'not-searched'
     await expect(requestRoadmap('test', '前端', signal(), vi.fn(), intercept(Response.json({ results }), sse(completion(invalid))))).rejects.toMatchObject({ code: 'invalid_result' })

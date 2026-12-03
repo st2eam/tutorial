@@ -1,4 +1,4 @@
-import { SavedRoadmapSchema, type SavedRoadmap } from './schema'
+import { SavedRoadmapSchema, StoredRoadmapSchema, type SavedRoadmap } from './schema'
 
 const STORE = 'roadmaps'
 
@@ -38,7 +38,7 @@ async function transaction<T>(mode: IDBTransactionMode, run: (store: IDBObjectSt
 export async function loadRoadmaps(): Promise<SavedRoadmap[]> {
   const entries: unknown[] = await transaction('readonly', (store) => store.getAll())
   return entries.flatMap((entry) => {
-    const result = SavedRoadmapSchema.safeParse(entry)
+    const result = StoredRoadmapSchema.safeParse(entry)
     return result.success ? [result.data] : []
   })
 }
@@ -62,7 +62,7 @@ export async function updateRoadmap(
       let error: unknown
       lookup.onsuccess = () => {
         try {
-          const previous = SavedRoadmapSchema.parse(lookup.result ?? fallback)
+          const previous = StoredRoadmapSchema.parse(lookup.result ?? fallback)
           saved = SavedRoadmapSchema.parse(change(previous))
           store.put(saved)
         } catch (cause) {

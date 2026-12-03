@@ -1,3 +1,7 @@
+import { levelZeroModules } from './levelZeroData'
+import { otherLevelData } from './otherLevelData'
+import { ROADMAP_VERSION, type Roadmap } from './schema'
+
 export interface ExampleLevel {
   number: number
   title: string
@@ -42,3 +46,27 @@ export const exampleStages: ExampleStage[] = [
     { number: 15, title: '复盘与技术表达', description: '围绕项目解释设计选择、排查过程和工程取舍。' },
   ] },
 ]
+
+export const featuredRoadmap: Roadmap = {
+  version: ROADMAP_VERSION,
+  title: '从基础到生产环境，一步步掌握 AI 工程。',
+  goal: '从软件工程基础出发，经过大语言模型、检索、智能体和生产部署，探索一条完整的 AI 工程学习路线。',
+  sources: [],
+  stages: exampleStages.map(({ title, levels }, stageIndex) => ({
+    id: `stage-${stageIndex}`,
+    title,
+    levels: levels.map(({ number, title, description }) => ({
+      id: `level-${number}`,
+      title,
+      outcome: description,
+      optional: false,
+      prerequisites: [],
+      resources: [],
+      modules: (number === 0 ? levelZeroModules : otherLevelData[number]).map(({ title, topics }, moduleIndex) => ({
+        id: `module-${moduleIndex + 1}`,
+        title,
+        topics: topics.map(({ label, detail }) => ({ label, detail })),
+      })),
+    })),
+  })),
+}

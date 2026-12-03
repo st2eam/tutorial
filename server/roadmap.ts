@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { z } from 'zod'
 import {
-  RoadmapDraftSchema, RoadmapSchema, trustedWebUrl,
+  assembleRoadmap, RoadmapDraftSchema, trustedWebUrl,
   type GenerationFailure, type Roadmap, type RoadmapSource,
 } from '../src/roadmap/schema.ts'
 
@@ -120,12 +120,9 @@ export async function generateRoadmap(provider: ResearchProvider, topic: string,
   signal.throwIfAborted()
   if (!research.sources.length) throw new GenerationError('search')
   onPlanning()
-  const draft = RoadmapDraftSchema.safeParse(await provider.plan(topic, research, signal))
+  const candidate = await provider.plan(topic, research, signal)
   signal.throwIfAborted()
-  if (!draft.success) throw new GenerationError('invalid_result')
-  const referenced = new Set(draft.data.stages.flatMap(({ nodes }) => nodes.flatMap(({ resources }) => resources.map(({ sourceId }) => sourceId))))
-  const sources = research.sources.filter(({ id }) => referenced.has(id)).map(({ id, title, url }) => ({ id, title, url }))
-  const result = RoadmapSchema.safeParse({ ...draft.data, version: 1, sources })
-  if (!result.success) throw new GenerationError('invalid_result')
-  return result.data
+  const roadmap = assembleRoadmap(candidate, research.sources)
+  if (!roadmap) throw new GenerationError('invalid_result')
+  return roadmap
 }

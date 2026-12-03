@@ -2,7 +2,7 @@ import { z } from 'zod'
 import skill from '../../.agents/skills/learning-roadmap/SKILL.md?raw'
 import { DeepSeekKeySchema } from './credentials'
 import { readDeepSeekDraft, type RoadmapPreview } from './deepSeekStream'
-import { GenerationError, RoadmapDraftSchema, RoadmapSchema, TopicSchema, trustedWebUrl, type Roadmap, type RoadmapSource } from './schema'
+import { assembleRoadmap, GenerationError, RoadmapDraftSchema, TopicSchema, trustedWebUrl, type Roadmap, type RoadmapSource } from './schema'
 
 const DEEPSEEK_URL = 'https://api.deepseek.com'
 const RESULT_LIMIT = 12
@@ -99,11 +99,7 @@ export async function requestRoadmap(apiKey: string, topic: string, signal: Abor
   }
   const candidate = await readDeepSeekDraft(response.body, signal, (preview) => onUpdate({ type: 'preview', preview }))
   signal.throwIfAborted()
-  const draft = RoadmapDraftSchema.safeParse(candidate)
-  if (!draft.success) throw new GenerationError('invalid_result')
-  const referenced = new Set(draft.data.stages.flatMap(({ nodes }) => nodes.flatMap(({ resources }) => resources.map(({ sourceId }) => sourceId))))
-  const cited = sources.filter(({ id }) => referenced.has(id)).map(({ id, title, url }) => ({ id, title, url }))
-  const result = RoadmapSchema.safeParse({ ...draft.data, version: 1, sources: cited })
-  if (!result.success) throw new GenerationError('invalid_result')
-  return result.data
+  const roadmap = assembleRoadmap(candidate, sources)
+  if (!roadmap) throw new GenerationError('invalid_result')
+  return roadmap
 }

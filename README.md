@@ -22,9 +22,19 @@ npm run preview          # http://127.0.0.1:4173
 
 在 **设置 → DeepSeek** 中填写自己的 [DeepSeek API 密钥](https://platform.deepseek.com/api_keys)并点击「保存密钥」。密钥保存在当前浏览器的站点数据中，刷新或重新打开同一站点后会自动读取，可随时点击「清除密钥」删除。保存时无需联网，也不需要 `.env` 或内置公用密钥；生成路线时浏览器会直连 `https://api.deepseek.com`。有权限的扩展或页面脚本可能读取密钥，请只在信任的站点填写，不要在学习目标中填写密钥或个人敏感信息。
 
-浏览器先将目标的前 128 个 Unicode 字符作为查询发给 DeepSeek Search，再把完整目标及筛选后的资料交给 `deepseek-flash`。编排时实时显示节点的学习成果、练习和达标标准。每个节点生成后，摘要以短动画出现，并可在路线生成完毕后回看。搜索、编排和保存各有阶段摘要，完整路线通过校验后才保存。搜索和编排分别计费，取消不保证撤销已产生的用量。
+浏览器先将目标的前 128 个 Unicode 字符作为查询发给 DeepSeek Search，再把完整目标及筛选后的资料交给 `deepseek-flash`。编排时实时显示等级的学习成果、练习和达标标准；完整路线通过校验后才保存。搜索和编排分别计费，取消不保证撤销已产生的用量。
 
-首页提供拾艺原创的 AI 工程师 16 级示例路线，包含每一级的学习主题与实践建议，所有示例内容均可在站内查看。示例不保存进度。自行生成的路线和完成状态存入当前浏览器的 IndexedDB。详情页可修改路线名称、目标、阶段名称和节点内容，已有完成状态会保留。也可下载 JSON，或在确认后删除路线及其进度。不同域名和端口的浏览器存储不会自动迁移。恢复课程模块后，可在「设置」中导入和导出课程进度。
+首页提供拾艺原创的 AI 工程师 16 级示例路线。示例与 AI 路线共用总览时间线、等级详情和模块折叠交互。示例不保存进度。自行生成的路线和完成状态存入当前浏览器的 IndexedDB；总览可编辑路线和阶段、下载 JSON 或在确认后删除路线，等级页可编辑学习内容并标记完成。不同域名和端口的浏览器存储不会自动迁移。恢复课程模块后，可在「设置」中导入和导出课程进度。
+
+### 路线数据契约 v2
+
+[Zod schema](src/roadmap/schema.ts) 是字段、类型和校验的唯一来源。模型输出 `title: string`、`goal: string` 和 `stages: Stage[]`，应用补上 `version: 2` 与 `sources: { id: string, title: string, url: string }[]`。阶段、等级、模块和主题按数组顺序展示，等级编号由前端从 0 推导。
+
+- `Stage`：`id: string`、`title: string`、`levels: Level[]`。
+- `Level`：`id: string`、`title: string`、`outcome: string`、`optional: boolean`、`prerequisites: string[]`（等级 ID）、`resources: { sourceId: string, use: string }[]`、`modules: Module[]`。AI 草稿还必须提供三个字符串：`exercise`、`success`、`review`。
+- `Module`：`id: string`、`title: string`、`topics: { label: string, detail: string }[]`。AI 生成的等级至少有一个模块，每个模块至少有一个主题。
+
+读取 v1 保存记录时，应用把原 `nodes` 转为 `levels`，保留 ID、学习进度和练习内容；修改或下载时使用 v2。颜色、图标和布局不属于数据契约，由两种路线共用的视图决定。
 
 ## GitHub Pages 部署
 
