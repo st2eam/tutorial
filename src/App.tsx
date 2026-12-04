@@ -3,7 +3,7 @@ import { Button, ButtonLink } from './beui/Button'
 import { Notice } from './beui/Notice'
 import {
   ArrowLeft, ArrowRight, AudioLines, BookOpen, Check, CheckCircle2, ChevronRight,
-  Clock3, Download, ExternalLink, Guitar, Home, LockKeyhole, Music2,
+  Clock3, Download, ExternalLink, Github, Guitar, Home, LockKeyhole, Music2,
   Pause, Play, Plus, RotateCcw, Settings, Shapes, Sparkles, Sprout, Upload, Volume2, X,
 } from 'lucide-react'
 import { CHORDS, findSong, findTask, SONGS, STAGES, FINGERSTYLE_STAGES, CASTLE_STAGES, type ChordName, type Song, type SongKind } from './data/course'
@@ -37,6 +37,7 @@ const NAV_ITEMS = [
 ] as const
 const ROADMAP_NAV = [{ id: 'home', label: '学习路线', Icon: Home }] as const
 const SETTINGS_NAV = { id: 'settings', label: '设置', Icon: Settings } as const
+const REPOSITORY_URL = 'https://github.com/st2eam/tutorial'
 const COURSE_PAGES: Page[] = ['skills', 'skill', 'songs', 'song', 'score', 'lesson', 'workshop', 'guided-course']
 const HIDDEN_COURSE_PAGES: Page[] = [...COURSE_PAGES, 'today', 'practice', 'growth']
 
@@ -475,10 +476,16 @@ function pageTitle(page: Page, active?: Song, selected?: Song, guided?: GuidedCo
 
 function Navigation({ page }: { page: Page }) {
   const items = [...(COURSES_VISIBLE ? NAV_ITEMS : ROADMAP_NAV), SETTINGS_NAV]
-  return <nav className="site-nav" aria-label="主导航">{items.map(({ id, label, Icon }) => {
-    const active = page === id || (id === 'today' && page === 'practice') || (id === 'skills' && COURSE_PAGES.includes(page))
-    return <ButtonLink variant="ghost" className="site-nav-link" href={id === 'home' ? '#/' : `#/${id}`} key={id} aria-current={active ? 'page' : undefined}><Icon size={18} strokeWidth={1.7} aria-hidden="true" /><span>{label}</span></ButtonLink>
-  })}</nav>
+  return <nav className="site-nav" aria-label="主导航">
+    {items.map(({ id, label, Icon }) => {
+      const active = page === id || (id === 'today' && page === 'practice') || (id === 'skills' && COURSE_PAGES.includes(page))
+      return <ButtonLink variant="ghost" className="site-nav-link" href={id === 'home' ? '#/' : `#/${id}`} key={id} aria-current={active ? 'page' : undefined}><Icon size={18} strokeWidth={1.7} aria-hidden="true" /><span>{label}</span></ButtonLink>
+    })}
+    <ButtonLink variant="ghost" className="site-nav-link" href={REPOSITORY_URL} target="_blank" rel="noopener noreferrer" aria-label="GitHub 仓库（在新标签页打开）">
+      <Github size={18} strokeWidth={1.7} aria-hidden="true" />
+      <span>GitHub</span>
+    </ButtonLink>
+  </nav>
 }
 
 function SkillsPage({ onSkill }: { onSkill: (skillId: string) => void }) {
