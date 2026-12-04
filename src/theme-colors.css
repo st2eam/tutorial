@@ -1,0 +1,38 @@
+/* Shared color roles for the site, beUI and the roadmap. */
+:root {
+  --paper: #f7f4f0;
+  --surface: #fffdfa;
+  --surface-2: #f5eef3;
+  --ink: #282029;
+  --muted: #645864;
+  --muted-2: #675d68;
+  --primary: #603e59;
+  --primary-dark: #492f45;
+  --primary-soft: #f1e8ef;
+  --primary-soft-hover: #e9dae5;
+  --on-primary: #fffdf8;
+  --line: #d9cdd5;
+  --line-soft: #e8dee4;
+  --line-control: #90768a;
+  --focus: #75466c;
+  --success: #236249;
+  --success-soft: #e8f4ed;
+  --warning: #76510f;
+  --warning-soft: #faf0d9;
+  --danger: #963c43;
+  --danger-soft: #fae9eb;
+  --stage-plum: #603e59;
+  --stage-plum-soft: #f1e8ef;
+  --stage-blue: #255897;
+  --stage-blue-soft: #eaf2fb;
+  --stage-green: #21684f;
+  --stage-green-soft: #e8f4ed;
+  --stage-amber: #805611;
+  --stage-amber-soft: #faf0d9;
+  --stage-teal: #1e6670;
+  --stage-teal-soft: #e6f3f4;
+  --stage-rose: #923c62;
+  --stage-rose-soft: #faebf2;
+  --stage-slate: #526077;
+  --stage-slate-soft: #edf0f5;
+}

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Button } from './beui/Button'
+import { Button, ButtonLink } from './beui/Button'
+import { Notice } from './beui/Notice'
 import {
   ArrowLeft, ArrowRight, AudioLines, BookOpen, Check, CheckCircle2, ChevronRight,
   Clock3, Download, ExternalLink, Guitar, Home, LockKeyhole, Music2,
@@ -387,6 +388,12 @@ function App() {
       <a href="#/" className="site-brand" aria-label="拾艺首页"><Brand /></a>
       <Navigation page={page} />
     </div></header>
+    {updateReady && <div className="site-update-banner"><Notice>
+      <div className="site-update-notice">
+        <span>拾艺有一个小更新，准备好了。</span>
+        <Button className="button button--primary" type="button" onClick={() => void applyUpdate()}>现在更新</Button>
+      </div>
+    </Notice></div>}
     <main className={`site-main site-main--${isRoadmapPage ? 'routes' : 'course'}`} tabIndex={-1} ref={main}>
       <div className="main-column">
         {!isRoadmapPage && <header className="page-topline"><h1>{pageTitle(page, activeSong, selectedSong, selectedGuidedCourse, activeGuidedCourse, lessonStage, findSkill(selectedSkillId)?.title)}</h1></header>}
@@ -401,7 +408,10 @@ function App() {
             if (saved) notify('已保存修改。')
             return saved
           }} onDelete={() => removeRoadmap(selectedRoadmap.id)} />
-          : <section className="generation-page"><a className="route-back" href="#/"><ArrowLeft size={16} /> 返回首页</a><h1 className="roadmap-heading">{!roadmaps.loaded ? '正在读取路线' : roadmaps.readError ? '无法读取路线' : '此浏览器中没有这条路线'}</h1></section>)}
+          : <section className="generation-page">
+            <ButtonLink className="route-back" href="#/"><ArrowLeft size={16} aria-hidden="true" /> 返回首页</ButtonLink>
+            <h1 className="roadmap-heading" id="page-heading">{!roadmaps.loaded ? '正在读取路线' : roadmaps.readError ? '无法读取路线' : '此浏览器中没有这条路线'}</h1>
+          </section>)}
 
         {page === 'today' && activeSong && activeSongProgress && task && <><TodayPage song={activeSong} item={activeSongProgress} task={task} onContinue={() => activeSongProgress.completedTaskIds.length >= activeSong.tasks.length ? setRoute('song', activeSong.id) : setPage('practice')} onSongs={() => setPage('skills')} /><InProgressList progress={progress} activeCourseId={activeSong.id} onSong={onSongCard} onGuided={onGuidedCourse} /></>}
         {page === 'today' && activeGuidedCourse && activeGuidedProgress && guidedLesson && <><GuidedTodayPage course={activeGuidedCourse} item={activeGuidedProgress} lesson={guidedLesson} onContinue={() => setPage('practice')} onSkills={() => setPage('skills')} /><InProgressList progress={progress} activeCourseId={activeGuidedCourse.id} onSong={onSongCard} onGuided={onGuidedCourse} /></>}
@@ -428,8 +438,8 @@ function App() {
     </main>
 
     {feedbackOpen && (activeSong || activeGuidedCourse) && <FeedbackDialog onSelect={submitFeedback} onClose={() => setFeedbackOpen(false)} taskTitle={task?.title ?? guidedLesson?.title ?? ''} />}
-    {toast && <div className="toast" role="status"><CheckCircle2 size={17} />{toast}</div>}
-    {updateReady && <div className="update-toast" role="status"><span>拾艺有一个小更新，准备好了。</span><Button type="button" onClick={() => void applyUpdate()}>现在更新</Button></div>}
+    <span className="visually-hidden" role="status">{toast}</span>
+    {toast && <div className="site-notices"><Notice tone="success" role="group">{toast}</Notice></div>}
   </div>
 }
 
@@ -467,7 +477,7 @@ function Navigation({ page }: { page: Page }) {
   const items = [...(COURSES_VISIBLE ? NAV_ITEMS : ROADMAP_NAV), SETTINGS_NAV]
   return <nav className="site-nav" aria-label="主导航">{items.map(({ id, label, Icon }) => {
     const active = page === id || (id === 'today' && page === 'practice') || (id === 'skills' && COURSE_PAGES.includes(page))
-    return <a href={id === 'home' ? '#/' : `#/${id}`} key={id} aria-current={active ? 'page' : undefined}><Icon size={18} strokeWidth={1.7} aria-hidden="true" /><span>{label}</span></a>
+    return <ButtonLink variant="ghost" className="site-nav-link" href={id === 'home' ? '#/' : `#/${id}`} key={id} aria-current={active ? 'page' : undefined}><Icon size={18} strokeWidth={1.7} aria-hidden="true" /><span>{label}</span></ButtonLink>
   })}</nav>
 }
 
@@ -744,7 +754,7 @@ function SettingsPage({ progress, deepSeek, importInput, importMessage, onExport
     <div className="settings-group"><span className="settings-group-title">使用体验</span>
       <div className="settings-row settings-row--static"><span className="settings-row-icon"><BookOpen size={18} /></span><span className="settings-row-copy"><strong>离线学习</strong><small>已保存的路线可离线查看</small></span><span className="settings-value-pill">已开启</span></div>
       <Button className="settings-row" type="button" onClick={() => { if (installPrompt) void install(); else setInstallHint('在浏览器菜单中选择“添加到主屏幕”，即可像 App 一样打开。') }}><span className="settings-row-icon"><Download size={18} /></span><span className="settings-row-copy"><strong>添加到主屏幕</strong><small>把拾艺放到桌面，学习时更方便</small></span><ChevronRight size={17} /></Button>
-      {installHint && <p className="import-message" role="status">{installHint}</p>}
+      {installHint && <Notice>{installHint}</Notice>}
     </div>
     <div className="settings-about"><Brand />{COURSES_VISIBLE && <p>课程中的图示和练习说明为拾艺自制，未收录完整歌词或原唱录音。听歌请前往官方音乐平台。</p>}<span>拾艺 v0.2 · 技能学习手册</span></div>
   </div>

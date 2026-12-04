@@ -16,7 +16,9 @@ npm run preview          # http://127.0.0.1:4173
 
 ## 界面组件
 
-界面使用 [beUI](https://github.com/starc007/ui-components) 的源码组件；组件和 MIT 许可证位于 `src/beui/`，样式基于 Tailwind CSS v4 和本地主题变量构建。首页学习目标使用 beUI Input 的本地多行适配，保留原生换行和键盘行为。路线编辑对话框及乐谱播放器的选择控件和滑块继续使用原生控件。
+首页、路线总览与详情、生成页及设置页使用 beUI 的 Card、Button、ButtonLink、Input、Prompt Input 和 Alert。多行输入随内容增高，Enter 用于换行。编辑与删除确认使用 beUI Card 作为弹窗面板，浏览器的原生 `dialog` 管理背景交互、Escape 和焦点恢复。
+
+页面导航保留 `nav` 与真实链接，以支持浏览器历史和当前页标识。路线折叠与进度分别使用原生 `details` 和 `progress`，保留键盘操作及辅助技术语义。生成阶段使用有序列表，短时通知和页面顶部的应用更新提示共用 Alert 样式。组件来源、主题映射和替代方案见 [beUI 源码说明](src/beui/README.md)。
 
 ## 生成路线
 

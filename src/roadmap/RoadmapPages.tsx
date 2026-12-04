@@ -1,8 +1,10 @@
-import { useRef, useState, type FormEvent } from 'react'
-import { ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, Check, ChevronRight, Download, Guitar, Music2, Pencil, Trash2, X } from 'lucide-react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, Check, ChevronRight, Download, Guitar, Music2, Pencil, RefreshCw, Trash2, X } from 'lucide-react'
 import { COURSES_VISIBLE } from '../courseVisibility'
 import { Button, ButtonLink } from '../beui/Button'
-import { Textarea } from '../beui/components/motion/input'
+import { Notice } from '../beui/Notice'
+import { Card } from '../beui/components/motion/card'
+import { PromptInput } from '../beui/components/prompt-input'
 import { RoadmapEditor, type RoadmapEditorAction } from './RoadmapEditor'
 import { localCourseLinks } from './localCourses'
 import { TOPIC_LIMIT, TopicSchema, type GenerationFailure, type Roadmap, type SavedRoadmap } from './schema'
@@ -12,13 +14,12 @@ import { RoadmapLevelPage } from './ExampleLevelZero'
 import { savedRoadmapLinks } from './roadmapNavigation'
 import { previewKey, type LevelPreview, type RoadmapPreview } from './deepSeekStream'
 import type { GenerationProgress, GenerationStage } from './useRoadmaps'
+import { initialTopicPresets, pickTopicPresets, rememberTopicPresets } from './topicPresets'
 
 const courses = [
   { title: '尤克里里', description: '指弹、弹唱与曲谱练习', href: '#/skill/ukulele', Icon: Guitar },
   { title: '半音阶口琴', description: '《天空之城》开头乐句', href: '#/skill/chromatic-harmonica', Icon: Music2 },
 ]
-
-const examples = ['零基础学前端，做一个个人网站', '学尤克里里指弹']
 
 function requiredProgress(roadmap: Roadmap, completedIds: ReadonlySet<string>) {
   const required = roadmap.stages.flatMap(({ levels }) => levels.filter(({ optional }) => !optional))
@@ -31,6 +32,9 @@ export function RoadmapHome({ topic, onTopic, onStart, hasKey, online, busy, ent
   entries: SavedRoadmap[]; readError: boolean; hasStarted: boolean;
 }) {
   const input = useRef<HTMLTextAreaElement>(null)
+  const [examples, setExamples] = useState(initialTopicPresets)
+  useEffect(() => { rememberTopicPresets(examples) }, [examples])
+
   function submit(event: FormEvent) {
     event.preventDefault()
     if (TopicSchema.safeParse(topic).success && !busy && online) onStart()
@@ -38,31 +42,36 @@ export function RoadmapHome({ topic, onTopic, onStart, hasKey, online, busy, ent
   return <div className="roadmap-home">
     <section className="roadmap-intro">
       <h1 className="roadmap-heading" id="page-heading">你想学什么？</h1>
-      <form className="topic-form" onSubmit={submit}>
-        <div className="topic-composer">
-          <Textarea ref={input} aria-labelledby="page-heading" placeholder="例如：从零开始学摄影，能拍好人像" name="topic" rows={3} maxLength={TOPIC_LIMIT} value={topic} onChange={onTopic} required classNames={{ field: 'topic-field', input: 'topic-input' }} />
+      <div className="topic-form">
+        <PromptInput className="topic-composer" inputRef={input} aria-labelledby="page-heading" placeholder="例如：从零开始学摄影，能拍好人像" name="topic" maxLength={TOPIC_LIMIT} value={topic} onValueChange={onTopic} onSubmit={submit} required>
           <div className="topic-actions">
-            {!online && <span role="status">离线时无法生成</span>}
             {busy ? <ButtonLink className="button button--primary" href="#/generate">查看生成进度 <ArrowRight size={17} aria-hidden="true" /></ButtonLink>
               : !hasKey ? <ButtonLink className="button button--primary" href="#/settings">配置 DeepSeek 密钥 <ArrowRight size={17} aria-hidden="true" /></ButtonLink>
                 : <Button className="button button--primary" type="submit" disabled={!online || !TopicSchema.safeParse(topic).success}>生成路线 <ArrowRight size={17} aria-hidden="true" /></Button>}
           </div>
-        </div>
-        <div className="topic-examples" aria-label="学习目标示例">
+        </PromptInput>
+        {!online && <Notice tone="warning" role="status" className="topic-notice">离线时无法生成路线。</Notice>}
+        <div className="topic-examples" role="group" aria-label="学习目标示例">
           {examples.map((example) => <Button key={example} type="button" onClick={() => { onTopic(example); input.current?.focus() }}>{example}</Button>)}
+          <Button type="button" onClick={() => setExamples(pickTopicPresets(examples))}><RefreshCw size={14} aria-hidden="true" /> 换一批</Button>
         </div>
-      </form>
+      </div>
     </section>
-    <a className="example-entry" href="#/example"><span><small>探索示例路线</small><strong>AI 工程师学习路线</strong><span>从基础到生产环境，探索 16 个等级。</span></span><ArrowRight size={21} aria-hidden="true" /></a>
+    <Card className="example-entry" variant="muted">
+      <ButtonLink className="example-entry-link" href="#/example">
+        <span><small>探索示例路线</small><strong>AI 工程师学习路线</strong><span>从基础到生产环境，探索 16 个等级。</span></span>
+        <ArrowRight size={21} aria-hidden="true" />
+      </ButtonLink>
+    </Card>
     {entries.length > 0 || readError ? <section className="roadmap-home-section" aria-labelledby="saved-roadmaps">
       <div className="roadmap-section-head"><h2 id="saved-roadmaps">我的路线</h2></div>
-      {readError && <p role="status">暂时无法读取此浏览器中的路线。</p>}
-      <ul className="saved-roadmaps">{entries.map((entry) => {
+      {readError && <Notice tone="warning" role="status">暂时无法读取此浏览器中的路线。</Notice>}
+      {entries.length > 0 && <ul className="saved-roadmaps">{entries.map((entry) => {
         const { label } = requiredProgress(entry.roadmap, new Set(entry.completed))
-        return <li key={entry.id}><a href={`#/roadmap/${entry.id}`}>
+        return <li key={entry.id}><ButtonLink href={`#/roadmap/${entry.id}`}>
           <span>{entry.roadmap.title}</span><small>{label}</small><ChevronRight size={17} aria-hidden="true" />
-        </a></li>
-      })}</ul>
+        </ButtonLink></li>
+      })}</ul>}
     </section> : null}
     {COURSES_VISIBLE && <section className="roadmap-home-section" aria-labelledby="home-courses">
       <div className="roadmap-section-head"><h2 id="home-courses">课程</h2><a href={hasStarted ? '#/today' : '#/skills'}>{hasStarted ? '继续学习' : '浏览课程'} <ArrowRight size={16} aria-hidden="true" /></a></div>
@@ -127,7 +136,7 @@ function GenerationPreview({ items }: { items: Record<string, RoadmapPreview> })
   const latest = completed[0]
   const stageTitle = (stage: number) => previewText(items[`stage-${stage}`])
 
-  return <section className="generation-preview" aria-labelledby="preview-heading">
+  return <Card className="generation-preview" role="region" aria-labelledby="preview-heading">
     <div className="generation-preview-heading">
       <h2 id="preview-heading">路线草稿</h2>
       {latest && <span>{completed.length} 个等级已生成</span>}
@@ -145,7 +154,7 @@ function GenerationPreview({ items }: { items: Record<string, RoadmapPreview> })
         <GenerationLevel item={item} stageTitle={stageTitle(item.stage)} />
       </li>)}
     </ul>}
-  </section>
+  </Card>
 }
 
 export function RoadmapGeneration({ topic, stage, generation, failure, retry, cancel, hasKey, online, latestId }: {
@@ -167,7 +176,7 @@ export function RoadmapGeneration({ topic, stage, generation, failure, retry, ca
     : stage === 'complete' ? saveSummary
     : [summaries[index - 1], stages[index]?.label].filter(Boolean).join(' ')
   return <section className="generation-page">
-    <a className="route-back" href="#/"><ArrowLeft size={16} aria-hidden="true" /> 修改目标</a>
+    <ButtonLink className="route-back" href="#/"><ArrowLeft size={16} aria-hidden="true" /> 修改目标</ButtonLink>
     <h1 className="roadmap-heading" id="page-heading">{running ? '正在生成路线' : stage === 'complete' ? '路线已生成' : '生成学习路线'}</h1>
     {topic && <p className="generation-topic">{topic}</p>}
     {(running || summaries.some(Boolean)) && <ol className="generation-track" aria-label="生成阶段">
@@ -182,7 +191,8 @@ export function RoadmapGeneration({ topic, stage, generation, failure, retry, ca
         </li>
       })}
     </ol>}
-    <p className={running || stage === 'complete' ? 'visually-hidden' : 'generation-status'} role="status">{status}</p>
+    <span className="visually-hidden" role="status">{status}</span>
+    {!running && (stage !== 'complete' || saved === false) && <Notice className="generation-status" role="group" tone={stage === 'error' ? 'destructive' : saved === false ? 'warning' : 'info'}>{status}</Notice>}
     <div className="generation-actions">
       {running && stage !== 'saving' && <Button className="button button--plain" type="button" onClick={cancel}>取消生成 <X size={16} aria-hidden="true" /></Button>}
       {!running && stage !== 'complete' && needsKey && <ButtonLink className="button button--primary" href="#/settings">配置 DeepSeek 密钥 <ArrowRight size={17} aria-hidden="true" /></ButtonLink>}
@@ -208,8 +218,8 @@ export function SavedRoadmapPage({ entry, levelId, online, unsaved, onToggle, on
   const related = COURSES_VISIBLE ? localCourseLinks(`${entry.topic} ${roadmap.title}`) : []
   return <>
     {levelId === undefined ? <RoadmapOverview roadmap={roadmap} links={links} /> : <RoadmapLevelPage roadmap={roadmap} links={links} levelId={levelId} online={online} />}
-    {(levelId === undefined || active) && <section className="saved-roadmap-controls" aria-label={active ? '等级管理' : '路线管理'}>
-      {unsaved && <p className="route-storage-error" role="status">此浏览器未能保存路线或进度。关闭前可下载备份。</p>}
+    {(levelId === undefined || active) && <Card className="saved-roadmap-controls" size="compact" role="region" aria-label={active ? '等级管理' : '路线管理'}>
+      {unsaved && <Notice tone="warning" role="status">此浏览器未能保存路线或进度。关闭前可下载备份。</Notice>}
       <div className="roadmap-detail-actions">
         {active ? <>
           <Button className="button button--plain" type="button" onClick={() => setEditor({ kind: 'level', level: active })}><Pencil size={16} aria-hidden="true" /> 编辑等级</Button>
@@ -223,9 +233,9 @@ export function SavedRoadmapPage({ entry, levelId, online, unsaved, onToggle, on
       {!active && <div className="route-progress">
         <progress max={required.length} value={done} aria-label="必修学习进度" />
         <span aria-live="polite">{label}</span>
-        {next && <a href={links.level(next.id, levels.indexOf(next))}>下一步 <ArrowRight size={15} aria-hidden="true" /></a>}
+        {next && <ButtonLink href={links.level(next.id, levels.indexOf(next))}>下一步 <ArrowRight size={15} aria-hidden="true" /></ButtonLink>}
       </div>}
-    </section>}
+    </Card>}
     {levelId === undefined && related.length > 0 && <section className="roadmap-home-section roadmap-related"><div className="roadmap-section-head"><h2>站内课程</h2></div><ul className="saved-roadmaps">{related.map(({ title, href }) => <li key={href}><a href={href}><BookOpen size={17} aria-hidden="true" /><span>{title}</span><ChevronRight size={17} aria-hidden="true" /></a></li>)}</ul></section>}
     {editor && <RoadmapEditor action={editor} roadmap={roadmap} onClose={() => setEditor(undefined)} onEdit={onEdit} onDelete={onDelete} />}
   </>

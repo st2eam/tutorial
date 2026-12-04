@@ -11,6 +11,12 @@ colors:
   primary-soft: "#f1e8ef"
   line: "#d9cdd5"
   connector: "#90768a"
+  control-border: "#90768a"
+  focus: "#75466c"
+  on-primary: "#fffdf8"
+  success: "#236249"
+  warning: "#76510f"
+  danger: "#963c43"
 typography:
   display:
     fontFamily: "Songti SC, Noto Serif SC, STSong, SimSun, serif"
@@ -44,7 +50,18 @@ components:
 
 ## Colors
 
-暖纸色为背景，较亮的表面放输入、节点和必要的面板。梅紫标出主要操作、当前节点和学习进度；完成状态同时用勾选图标和文本表达。
+暖纸色为背景，较亮的表面放输入、节点和面板。主题变量集中在 `src/theme-colors.css`，beUI 通过 `src/beui/theme.css` 读取同一套配色。
+
+| 场景 | 使用规则 |
+| --- | --- |
+| 页面、面板和文字 | `paper` / `surface` 区分层级；`ink` 用于正文，`muted` 和 `muted-2` 用于说明、计数及占位。 |
+| 按钮、链接和选中状态 | 梅紫 `primary` 搭配 `on-primary` 作为实心主操作；链接使用 `primary` 或 `primary-dark`，浅色选中底使用 `primary-soft`。 |
+| 边框和焦点 | `line` / `line-soft` 用于装饰分隔，`line-control` 用于依赖轮廓识别的输入；键盘焦点统一为 `focus`，强制配色沿用系统色。 |
+| 状态提示 | 信息使用品牌色；成功、警告、错误各自使用深色前景和浅色背景，并沿用图标与文字。 |
+| 路线阶段 | 七组分类色只用于阶段识别和对应标记，阶段文字和编号继续提供非颜色线索。示例和生成路线使用同一套色值。 |
+| 品牌标识和浏览器外壳 | 保留原有标识图稿；页面 meta 与 PWA manifest 使用与主题相同的梅紫和暖纸色。 |
+
+普通文字、占位和按钮标签按 4.5:1 核验，关键控件边界和焦点按 3:1 核验。装饰边线和禁用控件不作为识别状态的唯一线索。
 
 ## Typography
 

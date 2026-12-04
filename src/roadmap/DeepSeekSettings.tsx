@@ -1,6 +1,8 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { ArrowUpRight } from 'lucide-react'
-import { Button } from '../beui/Button'
+import { Button, ButtonLink } from '../beui/Button'
+import { Notice } from '../beui/Notice'
+import { Card } from '../beui/components/motion/card'
 import { Input } from '../beui/components/motion/input'
 import { API_KEY_LIMIT, DeepSeekKeySchema } from './credentials'
 
@@ -35,20 +37,22 @@ export function DeepSeekSettings({ hasKey, onKey }: { hasKey: boolean; onKey: (k
     input.current?.focus()
   }
 
-  return <section className="deepseek-settings" aria-labelledby="deepseek-heading">
+  return <Card className="deepseek-settings" role="region" aria-labelledby="deepseek-heading">
     <div className="deepseek-heading-row">
       <h2 id="deepseek-heading">DeepSeek</h2>
-      <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noreferrer">获取密钥 <ArrowUpRight size={15} aria-hidden="true" /></a>
+      <ButtonLink className="route-back" href="https://platform.deepseek.com/api_keys" target="_blank" rel="noreferrer">获取密钥 <ArrowUpRight size={15} aria-hidden="true" /></ButtonLink>
     </div>
     <p id="deepseek-key-help">浏览器直连 DeepSeek，搜索和生成会计费。密钥保存在当前浏览器，刷新后仍可使用。请只在信任的站点填写；有权限的浏览器扩展或页面脚本可能读取密钥。</p>
     <form method="post" autoComplete="off" onSubmit={submit}>
       <label htmlFor="deepseek-api-key">API 密钥</label>
       <div className="deepseek-key-controls">
-        <Input ref={input} id="deepseek-api-key" name="apiKey" type="password" autoComplete="new-password" autoCapitalize="none" spellCheck={false} required maxLength={API_KEY_LIMIT} aria-describedby="deepseek-key-help" value={keyValue} onChange={setKeyValue} className="min-w-0 flex-1 basis-[240px]" style={{ border: 0, background: 'transparent', minHeight: 0 }} />
+        <Input ref={input} id="deepseek-api-key" name="apiKey" type="password" autoComplete="new-password" autoCapitalize="none" spellCheck={false} required maxLength={API_KEY_LIMIT} aria-describedby="deepseek-key-help" value={keyValue} onChange={setKeyValue} className="min-w-0 flex-1 basis-[240px]" classNames={{ field: 'beui-text-input' }} />
         <Button className="button button--primary" type="submit">保存密钥</Button>
         {hasKey && <Button className="button button--plain" type="button" onClick={clearKey}>清除密钥</Button>}
       </div>
     </form>
-    <p className="deepseek-status" role="status">{error || (hasKey ? '密钥已保存在此浏览器。' : '尚未配置密钥。')}</p>
-  </section>
+    <Notice className="deepseek-status" role="status" tone={error ? 'destructive' : hasKey ? 'success' : 'info'}>
+      {error || (hasKey ? '密钥已保存在此浏览器。' : '尚未配置密钥。')}
+    </Notice>
+  </Card>
 }

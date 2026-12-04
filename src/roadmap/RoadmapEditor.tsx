@@ -1,6 +1,9 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { Button } from '../beui/Button'
+import { Dialog } from '../beui/Dialog'
+import { Notice } from '../beui/Notice'
 import { Input } from '../beui/components/motion/input'
+import { PromptField } from '../beui/components/prompt-input'
 import { RoadmapDraftLevelSchema, RoadmapDraftSchema, type Roadmap, type RoadmapLevel } from './schema'
 
 export type RoadmapEditorAction = { kind: 'route' | 'delete' } | { kind: 'level'; level: RoadmapLevel }
@@ -13,7 +16,6 @@ export function RoadmapEditor({ action, roadmap, onClose, onEdit, onDelete }: {
   action: RoadmapEditorAction; roadmap: Roadmap; onClose: () => void;
   onEdit: (change: (roadmap: Roadmap) => Roadmap) => Promise<boolean>; onDelete: () => Promise<boolean>;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null)
   const saving = useRef(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -33,11 +35,8 @@ export function RoadmapEditor({ action, roadmap, onClose, onEdit, onDelete }: {
     ...baseline.stages.map((stage, index) => ({ name: `stage-${stage.id}`, label: `第 ${index + 1} 阶段名称`, value: stage.title, limit: stageTitle.maxLength })),
   ]
 
-  useEffect(() => { dialog.current?.showModal() }, [])
-
-  function close() {
-    dialog.current?.close()
-    onClose()
+  function dismiss() {
+    if (!saving.current) onClose()
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -68,7 +67,7 @@ export function RoadmapEditor({ action, roadmap, onClose, onEdit, onDelete }: {
       }
     })
     if (success) {
-      close()
+      onClose()
       return
     }
     saving.current = false
@@ -76,26 +75,25 @@ export function RoadmapEditor({ action, roadmap, onClose, onEdit, onDelete }: {
     setError(deleting ? '未能删除路线，请重试。' : '未能保存修改，请重试。')
   }
 
-  return <dialog ref={dialog} className="roadmap-editor" aria-labelledby="roadmap-editor-title" aria-describedby={deleting ? 'roadmap-delete-description' : undefined}
-    onCancel={(event) => {
-      event.preventDefault()
-      if (!saving.current) close()
-    }}>
+  return <Dialog labelledBy="roadmap-editor-title" describedBy={deleting ? 'roadmap-delete-description' : undefined} onDismiss={dismiss}>
     <h2 id="roadmap-editor-title">{title}</h2>
     {deleting && <p id="roadmap-delete-description">「{roadmap.title}」及其学习进度将从此浏览器删除，操作无法撤销。</p>}
     <form onSubmit={(event) => void submit(event)}>
       {!deleting && <fieldset className="roadmap-editor-fields" disabled={busy} aria-label={title}>
         {fields.map(({ name, label, value, limit, multiline }, index) => multiline
-          ? <label key={name}><span>{label}</span><textarea name={name} defaultValue={value} maxLength={limit ?? undefined} rows={3} required /></label>
-          : <Input key={name} label={label} name={name} defaultValue={value} maxLength={limit ?? undefined} required autoFocus={index === 0} classNames={{ input: 'roadmap-editor-input' }} />)}
+          ? <div key={name} className="roadmap-editor-field">
+            <label htmlFor={`roadmap-editor-${name}`}>{label}</label>
+            <PromptField className="beui-field" id={`roadmap-editor-${name}`} name={name} defaultValue={value} maxLength={limit ?? undefined} required />
+          </div>
+          : <Input key={name} label={label} name={name} defaultValue={value} maxLength={limit ?? undefined} required autoFocus={index === 0} classNames={{ field: 'beui-text-input' }} />)}
       </fieldset>}
-      {error && <p className="roadmap-editor-error" role="alert">{error}</p>}
+      {error && <Notice className="roadmap-editor-error" tone="destructive" role="alert">{error}</Notice>}
       <div className="roadmap-editor-actions">
-        <Button className="button button--plain" type="button" disabled={busy} autoFocus={deleting} onClick={close}>取消</Button>
+        <Button className="button button--plain" type="button" disabled={busy} autoFocus={deleting} onClick={dismiss}>取消</Button>
         <Button className={`button ${deleting ? 'roadmap-delete-confirm' : 'button--primary'}`} type="submit" disabled={busy}>
           {deleting ? busy ? '正在删除…' : '删除路线' : busy ? '正在保存…' : '保存修改'}
         </Button>
       </div>
     </form>
-  </dialog>
+  </Dialog>
 }
