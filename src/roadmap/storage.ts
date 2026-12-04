@@ -47,6 +47,25 @@ export async function saveRoadmap(entry: SavedRoadmap): Promise<void> {
   await transaction('readwrite', (store) => store.put(SavedRoadmapSchema.parse(entry)))
 }
 
+export async function addRoadmaps(entries: SavedRoadmap[]): Promise<SavedRoadmap[]> {
+  const added: SavedRoadmap[] = []
+  const validated = entries.map((entry) => SavedRoadmapSchema.parse(entry))
+  await transaction('readwrite', (store) => {
+    const lookup = store.getAllKeys()
+    lookup.onsuccess = () => {
+      const ids = new Set(lookup.result)
+      for (const entry of validated) {
+        if (ids.has(entry.id)) continue
+        ids.add(entry.id)
+        store.add(entry)
+        added.push(entry)
+      }
+    }
+    return lookup
+  })
+  return added
+}
+
 export async function updateRoadmap(
   id: string,
   change: (entry: SavedRoadmap) => SavedRoadmap,
@@ -80,13 +99,4 @@ export async function updateRoadmap(
 
 export async function deleteRoadmap(id: string): Promise<void> {
   await transaction('readwrite', (store) => store.delete(id))
-}
-
-export function downloadRoadmap(entry: SavedRoadmap) {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(entry, null, 2)], { type: 'application/json' }))
-  const link = document.createElement('a')
-  link.href = url
-  link.download = `shiyi-roadmap-${entry.id}.json`
-  link.click()
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }

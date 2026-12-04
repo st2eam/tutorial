@@ -1,35 +1,43 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button, ButtonLink } from './beui/Button'
 import { Notice } from './beui/Notice'
+import { observeTouchFeedback } from './beui/touchFeedback'
 import {
   ArrowLeft, ArrowRight, AudioLines, BookOpen, Check, CheckCircle2, ChevronRight,
-  Clock3, Download, ExternalLink, Github, Guitar, Home, LockKeyhole, Music2,
-  Pause, Play, Plus, RotateCcw, Settings, Shapes, Sparkles, Sprout, Upload, Volume2, X,
+  Clock3, ExternalLink, Github, Guitar, Home, LockKeyhole, Music2,
+  Pause, Play, Plus, RotateCcw, Settings, Shapes, Sparkles, Sprout, Volume2, X,
 } from 'lucide-react'
 import { CHORDS, findSong, findTask, SONGS, STAGES, FINGERSTYLE_STAGES, CASTLE_STAGES, type ChordName, type Song, type SongKind } from './data/course'
 import { CATEGORIES, findGuidedCourse, findSkill, GUIDED_COURSES, SKILLS, type GuidedCourse, type GuidedReference } from './data/catalog'
 import { COURSE_SCORE_MANIFEST } from './data/score-manifest'
 import { ScorePlayer } from './components/ScorePlayer'
 import { InteractivePractice } from './components/InteractivePractice'
+import { SettingsPage, type InstallPrompt } from './components/SettingsPage'
 import { findInteractiveCourse, INTERACTIVE_COURSES } from './data/interactive-course'
 import { COURSES_VISIBLE } from './courseVisibility'
 import { DeepSeekSettings } from './roadmap/DeepSeekSettings'
 import { RoadmapGeneration, RoadmapHome, SavedRoadmapPage } from './roadmap/RoadmapPages'
+import type { EditRoadmap, ReviseModule } from './roadmap/RoadmapRevision'
+import type { SavedRoadmap } from './roadmap/schema'
 import { RoadmapOverview } from './roadmap/ExampleRoadmapPage'
 import { RoadmapLevelPage } from './roadmap/ExampleLevelZero'
 import { featuredRoadmap } from './roadmap/exampleRoadmap'
-import { exampleLinks } from './roadmap/roadmapNavigation'
+import { exampleLinks, openSettings, type SettingsSource } from './roadmap/roadmapNavigation'
 import { useRoadmaps } from './roadmap/useRoadmaps'
 import {
   currentGuidedLesson, currentTask, emptyProgress, exportBackup, getGuidedProgress, getSongProgress,
   getInteractiveProgress, updateInteractiveProgress,
   isGuidedCourseCompleted, isSongCompleted, loadProgress, markSongRoute, recordFeedback,
-  recordGuidedFeedback, saveProgress, startGuidedCourse, startSong, validateProgressBackup,
+  recordGuidedFeedback, saveProgress, startGuidedCourse, startSong,
   type TaskFeedback, type UserProgress,
 } from './lib/progress'
 
 const PAGES = ['home', 'generate', 'roadmap', 'example', 'example-level', 'example-level-0', 'today', 'practice', 'skills', 'skill', 'songs', 'song', 'score', 'lesson', 'workshop', 'guided-course', 'growth', 'settings'] as const
 type Page = typeof PAGES[number]
+function isAppWindow() {
+  return window.matchMedia('(display-mode: standalone)').matches
+    || (navigator as Navigator & { standalone?: boolean }).standalone === true
+}
 const NAV_ITEMS = [
   { id: 'today', label: '继续学习', Icon: Home },
   { id: 'skills', label: '课程', Icon: BookOpen },
@@ -185,9 +193,11 @@ function SongCard({ song, progress, onClick, featured = false }: { song: Song; p
 }
 
 function App() {
+  useEffect(observeTouchFeedback, [])
   const initialRoute = readRoute()
   const [progress, setProgress] = useState<UserProgress>(COURSES_VISIBLE ? loadProgress : emptyProgress)
   const [page, setCurrentPage] = useState<Page>(initialRoute.page)
+  const [settingsSource, setSettingsSource] = useState(initialRoute.settingsSource)
   const [selectedSongId, setSelectedSongId] = useState<string | null>(() => ['song', 'score', 'lesson'].includes(initialRoute.page) ? initialRoute.id ?? null : findSong(progress.activeCourseId)?.id ?? null)
   const [lessonStage, setLessonStage] = useState<number | undefined>(initialRoute.lessonStage)
   const [routeBar, setRouteBar] = useState<number | undefined>(initialRoute.bar)
@@ -199,22 +209,25 @@ function App() {
   const [selectedRoadmapLevel, setSelectedRoadmapLevel] = useState(initialRoute.levelId)
   const [exampleLevel, setExampleLevel] = useState(initialRoute.page === 'example-level' ? Number(initialRoute.id) : 0)
   const roadmaps = useRoadmaps()
+  const latestRoadmap = roadmaps.entries.find(({ id }) => id === roadmaps.latestId)
   const selectedRoadmap = roadmaps.entries.find(({ id }) => id === selectedRoadmapId)
   const roadmapView = selectedRoadmapLevel === undefined ? selectedRoadmapId : `${selectedRoadmapId}/level/${selectedRoadmapLevel}`
-  const view = `${page}:${page === 'example-level' ? exampleLevel : roadmapView ?? ''}`
+  const view = `${page}:${page === 'example-level' ? exampleLevel : page === 'settings' ? settingsSource ?? '' : roadmapView ?? ''}`
   const previousView = useRef(view)
   const main = useRef<HTMLElement>(null)
   const [feedbackOpen, setFeedbackOpen] = useState(false)
-  const [importMessage, setImportMessage] = useState('')
   const [online, setOnline] = useState(navigator.onLine)
   const [toast, setToast] = useState('')
   const toastTimer = useRef<number>()
   const [updateReady, setUpdateReady] = useState(false)
-  const importInput = useRef<HTMLInputElement>(null)
+  const [installPrompt, setInstallPrompt] = useState<InstallPrompt>()
+  const [appInstalled, setAppInstalled] = useState(isAppWindow)
+  const [offlineReady, setOfflineReady] = useState(() => Boolean(navigator.serviceWorker?.controller))
 
   useEffect(() => {
     const sync = () => {
       const route = readRoute()
+      setSettingsSource(route.settingsSource)
       if (route.hiddenCourse) window.history.replaceState(window.history.state, '', '#/')
       setCurrentPage(route.page)
       window.scrollTo(0, 0)
@@ -235,9 +248,9 @@ function App() {
   }, [])
 
   useEffect(() => {
-    if (previousView.current !== view) main.current?.focus({ preventScroll: true })
+    if (previousView.current !== view && !(page === 'settings' && settingsSource)) main.current?.focus({ preventScroll: true })
     previousView.current = view
-  }, [view])
+  }, [page, settingsSource, view])
 
   useEffect(() => {
     const onlineChange = () => setOnline(navigator.onLine)
@@ -262,6 +275,31 @@ function App() {
       window.removeEventListener('online', onlineChange)
       window.removeEventListener('offline', onlineChange)
       if (registration && updateFound) registration.removeEventListener('updatefound', updateFound)
+    }
+  }, [])
+
+  useEffect(() => {
+    const displayMode = window.matchMedia('(display-mode: standalone)')
+    const retainInstallPrompt = (event: Event) => {
+      event.preventDefault()
+      setInstallPrompt(event as InstallPrompt)
+    }
+    const markInstalled = () => {
+      setAppInstalled(true)
+      setInstallPrompt(undefined)
+    }
+    const updateDisplayMode = () => { if (isAppWindow()) markInstalled() }
+    const updateOffline = () => setOfflineReady(Boolean(navigator.serviceWorker?.controller))
+    window.addEventListener('beforeinstallprompt', retainInstallPrompt)
+    window.addEventListener('appinstalled', markInstalled)
+    displayMode.addEventListener('change', updateDisplayMode)
+    navigator.serviceWorker?.addEventListener('controllerchange', updateOffline)
+    updateOffline()
+    return () => {
+      window.removeEventListener('beforeinstallprompt', retainInstallPrompt)
+      window.removeEventListener('appinstalled', markInstalled)
+      displayMode.removeEventListener('change', updateDisplayMode)
+      navigator.serviceWorker?.removeEventListener('controllerchange', updateOffline)
     }
   }, [])
 
@@ -326,24 +364,24 @@ function App() {
     URL.revokeObjectURL(url)
   }
 
-  async function importProgress(file?: File) {
-    if (!file) return
-    try {
-      const parsed: unknown = JSON.parse(await file.text())
-      const imported = validateProgressBackup(parsed)
-      if (!imported) throw new Error('备份文件格式不正确或版本不兼容。')
-      setProgress(imported)
-      setImportMessage('进度已成功恢复。')
-    } catch (error) {
-      setImportMessage(error instanceof Error ? error.message : '无法读取这个文件。')
-    }
+  function applyCourseProgress(next: UserProgress) {
+    if (!saveProgress(next)) return false
+    setProgress(next)
+    setSelectedSongId(findSong(next.activeCourseId)?.id ?? null)
+    return true
   }
 
-  function clearProgress() {
-    if (!window.confirm('确定清空课程进度吗？已生成的路线不会受影响。建议先导出课程备份。')) return
-    setProgress(emptyProgress())
-    setSelectedSongId(null)
-    setPage('today')
+  const settingsReturnHref = settingsSource === 'generate' ? '#/generate' : '#/'
+  function leaveSettings() {
+    if (settingsSource && window.history.state?.shiyiSettingsSource === settingsSource) window.history.back()
+    else if (settingsSource) window.location.replace(settingsReturnHref)
+    else window.location.hash = settingsReturnHref
+  }
+
+  function finishKeySetup() {
+    if (!settingsSource) return
+    notify('密钥已保存。')
+    leaveSettings()
   }
 
   async function applyUpdate() {
@@ -370,7 +408,7 @@ function App() {
   const isRoadmapPage = page === 'home' || page === 'generate' || page === 'roadmap' || page === 'example' || page === 'example-level-0' || page === 'example-level'
   const generationBusy = ['searching', 'planning', 'saving'].includes(roadmaps.stage)
   const startGeneration = (topic: string) => {
-    if (!roadmaps.hasKey) return setPage('settings')
+    if (!roadmaps.hasKey) return openSettings(page === 'generate' ? 'generate' : 'home')
     roadmaps.start(topic, () => setPage('generate'))
   }
 
@@ -382,6 +420,16 @@ function App() {
       notify('已删除路线。')
     }
     return removed
+  }
+
+  function roadmapEdits(entry: SavedRoadmap) {
+    const onEdit: EditRoadmap = async (change) => {
+      const saved = await roadmaps.edit(entry, change)
+      if (saved) notify('已保存修改。')
+      return saved
+    }
+    const onRevise: ReviseModule = (input, signal, onPhase) => roadmaps.revise(entry, input, signal, onPhase)
+    return { onEdit, onRevise, onDelete: () => removeRoadmap(entry.id) }
   }
 
   return <div className="app-shell">
@@ -398,17 +446,13 @@ function App() {
     <main className={`site-main site-main--${isRoadmapPage ? 'routes' : 'course'}`} tabIndex={-1} ref={main}>
       <div className="main-column">
         {!isRoadmapPage && <header className="page-topline"><h1>{pageTitle(page, activeSong, selectedSong, selectedGuidedCourse, activeGuidedCourse, lessonStage, findSkill(selectedSkillId)?.title)}</h1></header>}
-        {page === 'home' && <RoadmapHome topic={roadmaps.topic} onTopic={roadmaps.setTopic} onStart={() => startGeneration(roadmaps.topic)} hasKey={roadmaps.hasKey} online={online} busy={generationBusy} entries={roadmaps.entries} readError={roadmaps.readError} hasStarted={hasStarted} />}
+        {page === 'home' && <RoadmapHome topic={roadmaps.topic} onTopic={roadmaps.setTopic} onStart={() => startGeneration(roadmaps.topic)} hasKey={roadmaps.hasKey} online={online} busy={generationBusy} entries={roadmaps.entries} readError={roadmaps.readError} hasStarted={hasStarted} onImport={roadmaps.importEntries} />}
         {page === 'example' && <RoadmapOverview roadmap={featuredRoadmap} links={exampleLinks} />}
         {(page === 'example-level-0' || page === 'example-level') && <RoadmapLevelPage key={view} roadmap={featuredRoadmap} links={exampleLinks} levelId={`level-${page === 'example-level-0' ? 0 : exampleLevel}`} label="拾艺原创路线" online={online} />}
-        {page === 'generate' && <RoadmapGeneration topic={roadmaps.generationTopic} stage={roadmaps.stage} generation={roadmaps.generation} failure={roadmaps.failure} hasKey={roadmaps.hasKey} online={online} latestId={roadmaps.latestId} retry={() => startGeneration(roadmaps.generationTopic)} cancel={roadmaps.cancel} />}
-        {page === 'roadmap' && (selectedRoadmap ? <SavedRoadmapPage key={view} entry={selectedRoadmap} levelId={selectedRoadmapLevel} online={online}
+        {page === 'generate' && <RoadmapGeneration topic={roadmaps.generationTopic} stage={roadmaps.stage} generation={roadmaps.generation} failure={roadmaps.failure} hasKey={roadmaps.hasKey} online={online} result={latestRoadmap && { entry: latestRoadmap, ...roadmapEdits(latestRoadmap) }} retry={() => startGeneration(roadmaps.generationTopic)} cancel={roadmaps.cancel} />}
+        {page === 'roadmap' && (selectedRoadmap ? <SavedRoadmapPage key={view} entry={selectedRoadmap} levelId={selectedRoadmapLevel} online={online} hasKey={roadmaps.hasKey}
           unsaved={roadmaps.unsaved.includes(selectedRoadmap.id)} onToggle={(id) => roadmaps.toggle(selectedRoadmap, id)}
-          onEdit={async (change) => {
-            const saved = await roadmaps.edit(selectedRoadmap, change)
-            if (saved) notify('已保存修改。')
-            return saved
-          }} onDelete={() => removeRoadmap(selectedRoadmap.id)} />
+          {...roadmapEdits(selectedRoadmap)} />
           : <section className="generation-page">
             <ButtonLink className="route-back" href="#/"><ArrowLeft size={16} aria-hidden="true" /> 返回首页</ButtonLink>
             <h1 className="roadmap-heading" id="page-heading">{!roadmaps.loaded ? '正在读取路线' : roadmaps.readError ? '无法读取路线' : '此浏览器中没有这条路线'}</h1>
@@ -434,23 +478,31 @@ function App() {
         {page === 'guided-course' && selectedGuidedCourse && <GuidedCoursePage course={selectedGuidedCourse} progress={progress} onStart={() => beginGuidedCourse(selectedGuidedCourse)} onPractice={() => { beginGuidedCourse(selectedGuidedCourse); setPage('practice') }} />}
         {page === 'guided-course' && !selectedGuidedCourse && <GuidedCoursesPage skill={findSkill(selectedSkillId)} onCourse={onGuidedCourse} />}
         {page === 'growth' && <GrowthPage progress={progress} completedSongs={completedSongs.length} masteredChords={masteredChords} />}
-        {page === 'settings' && <SettingsPage progress={progress} deepSeek={<DeepSeekSettings hasKey={roadmaps.hasKey} onKey={roadmaps.setKey} />} importInput={importInput} importMessage={importMessage} onExport={downloadProgress} onImport={importProgress} onClear={clearProgress} />}
+        {page === 'settings' && <SettingsPage key={settingsSource ?? 'direct'} progress={progress}
+          deepSeek={<DeepSeekSettings hasKey={roadmaps.hasKey} onKey={roadmaps.setKey} setup={Boolean(settingsSource)} onSaved={finishKeySetup} />}
+          returnHref={settingsReturnHref} onBack={leaveSettings} onExport={downloadProgress} onCourseProgress={applyCourseProgress}
+          offlineReady={offlineReady} appInstalled={appInstalled} installPrompt={installPrompt}
+          onConsumeInstallPrompt={() => setInstallPrompt(undefined)} />}
       </div>
     </main>
 
     {feedbackOpen && (activeSong || activeGuidedCourse) && <FeedbackDialog onSelect={submitFeedback} onClose={() => setFeedbackOpen(false)} taskTitle={task?.title ?? guidedLesson?.title ?? ''} />}
     <span className="visually-hidden" role="status">{toast}</span>
-    {toast && <div className="site-notices"><Notice tone="success" role="group">{toast}</Notice></div>}
+    {toast && <div className="site-notices" aria-hidden="true"><Notice tone="success" role="group">{toast}</Notice></div>}
   </div>
 }
 
-function readRoute(): { page: Page; id?: string; levelId?: string; lessonStage?: number; bar?: number; visit?: number; hiddenCourse?: true } {
+function readRoute(): { page: Page; id?: string; levelId?: string; lessonStage?: number; bar?: number; visit?: number; hiddenCourse?: true; settingsSource?: SettingsSource } {
   const [routePath, rawQuery = ''] = window.location.hash.replace(/^#\/?/, '').split('?')
   const [rawPage, rawId, rawStage, rawLevel, ...trailing] = routePath.split('/')
   const page = (PAGES as readonly string[]).includes(rawPage) ? rawPage as Page : 'home'
   if (!COURSES_VISIBLE && HIDDEN_COURSE_PAGES.includes(page)) return { page: 'home', hiddenCourse: true }
   if (page === 'songs') return { page: 'skill', id: 'ukulele' }
   const query = new URLSearchParams(rawQuery)
+  if (page === 'settings') {
+    const source = query.get('from')
+    return { page, settingsSource: source === 'home' || source === 'generate' ? source : undefined }
+  }
   let id: string | undefined
   try { id = rawId ? decodeURIComponent(rawId) : undefined } catch { return { page: 'home' } }
   if (page === 'roadmap' && rawStage === 'level') {
@@ -731,40 +783,6 @@ function GrowthPage({ progress, completedSongs, masteredChords }: { progress: Us
 
 function StatCard({ label, value, unit, detail, icon }: { label: string; value: string; unit: string; detail: string; icon: ReactNode }) {
   return <div className="stat-card"><span className="stat-icon">{icon}</span><span className="stat-label">{label}</span><div className="stat-value">{value}<small>{unit}</small></div><span className="stat-detail">{detail}</span></div>
-}
-
-function SettingsPage({ progress, deepSeek, importInput, importMessage, onExport, onImport, onClear }: { progress: UserProgress; deepSeek: ReactNode; importInput: React.RefObject<HTMLInputElement>; importMessage: string; onExport: () => void; onImport: (file?: File) => void; onClear: () => void }) {
-  const [installPrompt, setInstallPrompt] = useState<Event | null>(null)
-  const [installHint, setInstallHint] = useState('')
-  useEffect(() => {
-    const listener = (event: Event) => { event.preventDefault(); setInstallPrompt(event) }
-    window.addEventListener('beforeinstallprompt', listener)
-    return () => window.removeEventListener('beforeinstallprompt', listener)
-  }, [])
-  async function install() {
-    const promptEvent = installPrompt as (Event & { prompt?: () => Promise<void> }) | null
-    await promptEvent?.prompt?.()
-    setInstallPrompt(null)
-  }
-  return <div className="page-content settings-page">
-    {deepSeek}
-    {COURSES_VISIBLE && <>
-      <p className="course-intro">此浏览器有 {progress.history.length} 次课程练习记录。课程备份不包含生成路线，路线可在详情中下载。</p>
-      <div className="settings-group"><span className="settings-group-title">数据与备份</span>
-        <Button className="settings-row" type="button" onClick={onExport}><span className="settings-row-icon"><Download size={18} /></span><span className="settings-row-copy"><strong>导出学习进度</strong><small>保存为 JSON 备份文件</small></span><ChevronRight size={17} /></Button>
-        <Button className="settings-row" type="button" onClick={() => importInput.current?.click()}><span className="settings-row-icon"><Upload size={18} /></span><span className="settings-row-copy"><strong>导入学习进度</strong><small>从另一台设备恢复备份</small></span><ChevronRight size={17} /></Button>
-        <input ref={importInput} className="visually-hidden" type="file" accept="application/json,.json" aria-label="选择拾艺学习进度备份文件" onChange={(event) => { void onImport(event.target.files?.[0]); event.currentTarget.value = '' }} />
-        {importMessage && <p className="import-message" role="status">{importMessage}</p>}
-        <Button className="settings-row settings-row--danger" type="button" onClick={onClear}><span className="settings-row-icon"><RotateCcw size={18} /></span><span className="settings-row-copy"><strong>清空课程进度</strong><small>操作无法撤销，建议先导出备份</small></span><ChevronRight size={17} /></Button>
-      </div>
-    </>}
-    <div className="settings-group"><span className="settings-group-title">使用体验</span>
-      <div className="settings-row settings-row--static"><span className="settings-row-icon"><BookOpen size={18} /></span><span className="settings-row-copy"><strong>离线学习</strong><small>已保存的路线可离线查看</small></span><span className="settings-value-pill">已开启</span></div>
-      <Button className="settings-row" type="button" onClick={() => { if (installPrompt) void install(); else setInstallHint('在浏览器菜单中选择“添加到主屏幕”，即可像 App 一样打开。') }}><span className="settings-row-icon"><Download size={18} /></span><span className="settings-row-copy"><strong>添加到主屏幕</strong><small>把拾艺放到桌面，学习时更方便</small></span><ChevronRight size={17} /></Button>
-      {installHint && <Notice>{installHint}</Notice>}
-    </div>
-    <div className="settings-about"><Brand />{COURSES_VISIBLE && <p>课程中的图示和练习说明为拾艺自制，未收录完整歌词或原唱录音。听歌请前往官方音乐平台。</p>}<span>拾艺 v0.2 · 技能学习手册</span></div>
-  </div>
 }
 
 function FeedbackDialog({ onSelect, onClose, taskTitle }: { onSelect: (feedback: TaskFeedback) => void; onClose: () => void; taskTitle: string }) {

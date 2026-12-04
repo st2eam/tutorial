@@ -9,6 +9,7 @@ import {
 } from "motion/react";
 import {
   forwardRef,
+  type CSSProperties,
   type MouseEvent,
   type PointerEvent,
   type ReactNode,
@@ -16,7 +17,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { EASE_OUT, SPRING_PRESS } from "../../../lib/ease";
+import { CONTROL_DURATION, EASE_OUT } from "../../../lib/ease";
 import { useSound } from "../../../lib/sound";
 import { pressSound } from "../../../lib/sounds/press";
 import { cn } from "../../../lib/utils";
@@ -32,7 +33,7 @@ export interface ButtonProps extends Omit<
   variant?: ButtonVariant;
   /** Height and padding; "icon" is a square icon-only button. Default: "md" */
   size?: ButtonSize;
-  /** Scale while pressed. Default 0.97: subtle, so the press reads as feedback, not a squash. */
+  /** Scale while pressed. Defaults to the theme's subtle press scale. */
   pressScale?: number;
   /** Spawn a Material-style ripple from the press point. Off by default. */
   ripple?: boolean;
@@ -49,7 +50,7 @@ export interface ButtonLinkProps extends Omit<
   variant?: ButtonVariant;
   /** Height and padding; "icon" is a square icon-only link. Default: "md" */
   size?: ButtonSize;
-  /** Scale while pressed. Default 0.97. */
+  /** Scale while pressed. Defaults to the theme's subtle press scale. */
   pressScale?: number;
   children?: ReactNode;
 }
@@ -76,10 +77,11 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     {
       variant = "primary",
       size = "md",
-      pressScale = 0.97,
+      pressScale,
       ripple = false,
       sound = false,
       className,
+      style,
       children,
       onPointerDown,
       onClick,
@@ -129,8 +131,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       <motion.button
         ref={ref}
         type="button"
-        whileTap={reduce ? undefined : { scale: pressScale }}
-        transition={SPRING_PRESS}
+        data-slot="button"
+        style={pressScale === undefined ? style : { ...style, "--press-scale": pressScale } as CSSProperties}
         onPointerDown={handlePointerDown}
         onClick={handleClick}
         className={cn(
@@ -162,7 +164,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
                   initial={{ scale: 0.05, opacity: 0.3 }}
                   animate={{ scale: 1, opacity: 0 }}
                   exit={{ opacity: 0 }}
-                  transition={{ duration: 0.8, ease: EASE_OUT }}
+                  transition={{ duration: CONTROL_DURATION, ease: EASE_OUT }}
                   onAnimationComplete={() =>
                     setRipples((prev) => prev.filter((x) => x.id !== r.id))
                   }
@@ -182,20 +184,19 @@ export const ButtonLink = forwardRef<HTMLAnchorElement, ButtonLinkProps>(
     {
       variant = "primary",
       size = "md",
-      pressScale = 0.97,
+      pressScale,
       className,
+      style,
       children,
       ...rest
     },
     ref,
   ) {
-    const reduce = useReducedMotion();
-
     return (
       <motion.a
         ref={ref}
-        whileTap={reduce ? undefined : { scale: pressScale }}
-        transition={SPRING_PRESS}
+        data-slot="button-link"
+        style={pressScale === undefined ? style : { ...style, "--press-scale": pressScale } as CSSProperties}
         className={cn(
           "inline-flex items-center justify-center font-medium select-none",
           "transition-colors",

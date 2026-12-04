@@ -56,7 +56,12 @@ export function loadProgress(): UserProgress {
 }
 
 export function saveProgress(data: UserProgress) {
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ data })) } catch { /* storage can be disabled or full */ }
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ data }))
+    return true
+  } catch {
+    return false
+  }
 }
 
 export function getCourseProgress(data: UserProgress, courseId: string, firstTaskId: string): CourseProgress {

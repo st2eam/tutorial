@@ -1,17 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
-import { requestRoadmap, type SearchSummary } from './client'
+import { requestModuleRevision, requestRoadmap, type ModuleRevisionInput, type SearchCall } from './client'
 import { DeepSeekKeySchema } from './credentials'
-import { previewKey, type RoadmapPreview } from './deepSeekStream'
-import { deleteRoadmap, loadRoadmaps, saveRoadmap, updateRoadmap } from './storage'
+import { previewKey, type ModelPhase, type RoadmapPreview } from './deepSeekStream'
+import { addRoadmaps, deleteRoadmap, loadRoadmaps, saveRoadmap, updateRoadmap } from './storage'
 import { GenerationError, TopicSchema, type GenerationFailure, type Roadmap, type SavedRoadmap } from './schema'
 
 const DRAFT_KEY = 'shiyi.roadmap.draft'
 const DEEPSEEK_STORAGE_KEY = 'shiyi.roadmap.deepseek-key'
+const REASONING_DISPLAY_LIMIT = 128_000
 export type GenerationStage = 'idle' | 'searching' | 'planning' | 'saving' | 'error' | 'canceled' | 'complete'
 export type GenerationProgress = {
-  search?: SearchSummary
+  search?: SearchCall
+  reasoning?: string
+  reasoningTruncated?: boolean
+  modelPhase?: ModelPhase
+  planningStartedAt?: number
   preview: Record<string, RoadmapPreview>
-  plan?: { stages: number; levels: number; first?: string }
+  plan?: { stages: number; levels: number }
   saved?: boolean
   latestId?: string
 }
@@ -66,6 +71,10 @@ export function useRoadmaps() {
       return false
     }
     setApiKey(next)
+    if (next && stage === 'error' && failure === 'unconfigured') {
+      setGeneration({ preview: {} })
+      setStage('idle')
+    }
     return true
   }
 
@@ -102,6 +111,18 @@ export function useRoadmaps() {
     setUnsaved((ids) => saved ? ids.filter((item) => item !== id) : [...new Set([...ids, id])])
   }
 
+  function importEntries(incoming: SavedRoadmap[]) {
+    return queue(async () => {
+      const added = await addRoadmaps(incoming.filter(({ id }) => !newUnsaved.current.has(id)))
+      if (added.length) {
+        for (const entry of added) updated.current.set(entry.id, entry)
+        const addedIds = new Set(added.map(({ id }) => id))
+        setEntries((current) => [...added, ...current.filter(({ id }) => !addedIds.has(id))])
+      }
+      return { added: added.length, skipped: incoming.length - added.length }
+    })
+  }
+
   async function persistNew(entry: SavedRoadmap) {
     let saved = false
     try {
@@ -130,9 +151,19 @@ export function useRoadmaps() {
       try {
         const roadmap = await requestRoadmap(apiKey, input.data, controller.signal, (update) => {
           if (active.current !== controller || controller.signal.aborted) return
-          if (update.type === 'planning') {
-            setGeneration({ search: update.search, preview: {} })
+          if (update.type === 'searching') {
+            setGeneration((current) => ({ ...current, search: update.search }))
+          } else if (update.type === 'planning') {
+            setGeneration({ search: update.search, planningStartedAt: Date.now(), preview: {} })
             setStage('planning')
+          } else if (update.type === 'model') {
+            setGeneration((current) => ({ ...current, modelPhase: update.phase }))
+          } else if (update.type === 'reasoning') {
+            setGeneration((current) => {
+              if (current.reasoningTruncated) return current
+              const reasoning = (current.reasoning ?? '') + update.text
+              return { ...current, reasoning: reasoning.slice(0, REASONING_DISPLAY_LIMIT), reasoningTruncated: reasoning.length > REASONING_DISPLAY_LIMIT }
+            })
           } else {
             const item = update.preview
             setGeneration((current) => ({ ...current, preview: { ...current.preview, [previewKey(item)]: item } }))
@@ -142,12 +173,11 @@ export function useRoadmaps() {
         window.clearTimeout(timeout)
         const id = crypto.randomUUID()
         const levels = roadmap.stages.flatMap(({ levels }) => levels)
-        const first = levels.find(({ optional, prerequisites }) => !optional && prerequisites.length === 0)?.title
-        setGeneration((current) => ({ ...current, preview: {}, plan: { stages: roadmap.stages.length, levels: levels.length, first } }))
+        setGeneration((current) => ({ ...current, plan: { stages: roadmap.stages.length, levels: levels.length } }))
         setStage('saving')
         const saved = await persistNew({ id, roadmap, topic: input.data, completed: [], createdAt: new Date().toISOString() })
         try { sessionStorage.removeItem(DRAFT_KEY) } catch { /* The result is not stored in sessionStorage. */ }
-        setGeneration((current) => ({ ...current, saved, latestId: id }))
+        setGeneration((current) => ({ ...current, preview: {}, saved, latestId: id }))
         setStage('complete')
       } catch (error) {
         setGeneration((current) => ({ ...current, preview: {} }))
@@ -233,10 +263,13 @@ export function useRoadmaps() {
   }
 
   const latestId = generation.latestId
+  function revise(entry: SavedRoadmap, input: ModuleRevisionInput, signal: AbortSignal, onPhase: (phase: ModelPhase) => void) {
+    return requestModuleRevision(apiKey ?? '', entry.roadmap, input, signal, onPhase)
+  }
   return {
     topic, setTopic, generationTopic, stage: stage === 'complete' && !latestId ? 'idle' as const : stage, failure, loaded, readError, unsaved, latestId,
     entries: [...entries].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
-    generation, hasKey: Boolean(apiKey), setKey, start, toggle, edit, remove,
+    generation, hasKey: Boolean(apiKey), setKey, start, toggle, edit, remove, importEntries, revise,
     cancel: () => active.current?.abort(),
   }
 }

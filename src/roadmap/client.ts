@@ -1,20 +1,28 @@
 import { z } from 'zod'
 import skill from '../../.agents/skills/learning-roadmap/SKILL.md?raw'
 import { DeepSeekKeySchema } from './credentials'
-import { readDeepSeekDraft, type RoadmapPreview } from './deepSeekStream'
-import { assembleRoadmap, GenerationError, RoadmapDraftSchema, TopicSchema, trustedWebUrl, type Roadmap, type RoadmapSource } from './schema'
+import { readDeepSeekDraft, readDeepSeekResult, type ModelPhase, type RoadmapPreview } from './deepSeekStream'
+import { moduleRevisionPrompt, roadmapSystemPrompt } from './generationPrompt'
+import {
+  assembleRoadmap, GenerationError, RevisionFeedbackSchema, RoadmapModuleContentSchema, TopicSchema, trustedWebUrl,
+  type Roadmap, type RoadmapModuleContent, type RoadmapSource,
+} from './schema'
 
 const DEEPSEEK_URL = 'https://api.deepseek.com'
 const RESULT_LIMIT = 12
-const DRAFT_FORMAT = JSON.stringify(z.toJSONSchema(RoadmapDraftSchema))
 const searchResponse = z.object({ results: z.array(z.unknown()) })
 const searchResult = z.object({ title: z.string(), url: z.string(), summary: z.string(), snippet: z.string() })
 
 type SearchSource = RoadmapSource & { evidence: string }
-export type SearchSummary = { count: number; titles: string[] }
+type SearchParameters = { query: string; count: number; need_content: boolean }
+export type SearchCall = { parameters: SearchParameters; sources?: SearchSource[] }
 export type GenerationUpdate =
-  | { type: 'planning'; search: SearchSummary }
+  | { type: 'searching'; search: SearchCall }
+  | { type: 'planning'; search: SearchCall }
   | { type: 'preview'; preview: RoadmapPreview }
+  | { type: 'model'; phase: ModelPhase }
+  | { type: 'reasoning'; text: string }
+export type ModuleRevisionInput = { levelId: string; moduleId: string; feedback: string }
 
 function extractSources(payload: unknown) {
   const response = searchResponse.safeParse(payload)
@@ -36,13 +44,10 @@ function extractSources(payload: unknown) {
   return sources
 }
 
-export async function requestRoadmap(apiKey: string, topic: string, signal: AbortSignal, onUpdate: (update: GenerationUpdate) => void, request = fetch): Promise<Roadmap> {
+function deepSeekPost(apiKey: string, signal: AbortSignal, request: typeof fetch) {
   const key = DeepSeekKeySchema.safeParse(apiKey)
   if (!key.success) throw new GenerationError('unconfigured')
-  const target = TopicSchema.safeParse(topic)
-  if (!target.success) throw new GenerationError('bad_request')
-
-  async function post(path: '/v1/tools/search' | '/chat/completions', data: object) {
+  return async function post(path: '/v1/tools/search' | '/chat/completions', data: object) {
     signal.throwIfAborted()
     let response: Response
     try {
@@ -67,10 +72,25 @@ export async function requestRoadmap(apiKey: string, topic: string, signal: Abor
     }
     return response
   }
+}
+
+async function completionStream(response: Response) {
+  if (response.body && response.headers.get('Content-Type')?.toLowerCase().startsWith('text/event-stream')) return response.body
+  void response.body?.cancel().catch(() => undefined)
+  throw new GenerationError('unavailable')
+}
+
+export async function requestRoadmap(apiKey: string, topic: string, signal: AbortSignal, onUpdate: (update: GenerationUpdate) => void, request = fetch): Promise<Roadmap> {
+  const post = deepSeekPost(apiKey, signal, request)
+  const target = TopicSchema.safeParse(topic)
+  if (!target.success) throw new GenerationError('bad_request')
 
   // Search accepts at most 128 Unicode code points; planning keeps the full goal.
   const query = Array.from(target.data.replace(/\s+/gu, ' ')).slice(0, 128).join('').trimEnd()
-  const search = await post('/v1/tools/search', { query, count: RESULT_LIMIT, need_content: false })
+  const parameters = { query, count: RESULT_LIMIT, need_content: false }
+  signal.throwIfAborted()
+  onUpdate({ type: 'searching', search: { parameters } })
+  const search = await post('/v1/tools/search', parameters)
   let results: unknown
   try { results = await search.json() } catch {
     signal.throwIfAborted()
@@ -78,8 +98,7 @@ export async function requestRoadmap(apiKey: string, topic: string, signal: Abor
   }
   signal.throwIfAborted()
   const sources = extractSources(results)
-  const shortTitle = (title: string) => title.length <= 64 ? title : `${title.slice(0, 63)}…`
-  onUpdate({ type: 'planning', search: { count: sources.length, titles: sources.slice(0, 2).map(({ title }) => shortTitle(title)) } })
+  onUpdate({ type: 'planning', search: { parameters, sources } })
 
   const response = await post('/chat/completions', {
     model: 'deepseek-flash',
@@ -89,17 +108,52 @@ export async function requestRoadmap(apiKey: string, topic: string, signal: Abor
     stream: true,
     max_tokens: 16_000,
     messages: [
-      { role: 'system', content: `${skill}\n\n按此 JSON Schema 输出单个 JSON 对象，安全拒绝除外：\n${DRAFT_FORMAT}` },
+      { role: 'system', content: roadmapSystemPrompt(skill) },
       { role: 'user', content: JSON.stringify({ topic: target.data, research: { sources } }) },
     ],
   })
-  if (!response.body || !response.headers.get('Content-Type')?.toLowerCase().startsWith('text/event-stream')) {
-    void response.body?.cancel().catch(() => undefined)
-    throw new GenerationError('unavailable')
-  }
-  const candidate = await readDeepSeekDraft(response.body, signal, (preview) => onUpdate({ type: 'preview', preview }))
+  const candidate = await readDeepSeekDraft(await completionStream(response), signal, {
+    onPreview: (preview) => onUpdate({ type: 'preview', preview }),
+    onPhase: (phase) => onUpdate({ type: 'model', phase }),
+    onReasoning: (text) => onUpdate({ type: 'reasoning', text }),
+  })
   signal.throwIfAborted()
   const roadmap = assembleRoadmap(candidate, sources)
   if (!roadmap) throw new GenerationError('invalid_result')
   return roadmap
+}
+
+export async function requestModuleRevision(
+  apiKey: string, roadmap: Roadmap, input: ModuleRevisionInput, signal: AbortSignal,
+  onPhase: (phase: ModelPhase) => void, request = fetch,
+): Promise<RoadmapModuleContent> {
+  const post = deepSeekPost(apiKey, signal, request)
+  const feedback = RevisionFeedbackSchema.safeParse(input.feedback)
+  const level = roadmap.stages.flatMap(({ levels }) => levels).find(({ id }) => id === input.levelId)
+  const module = level?.modules.find(({ id }) => id === input.moduleId)
+  if (!feedback.success || !level || !module) throw new GenerationError('bad_request')
+  const sources = new Map(roadmap.sources.map((source) => [source.id, source.title]))
+  const response = await post('/chat/completions', {
+    model: 'deepseek-flash',
+    thinking: { type: 'enabled' },
+    reasoning_effort: 'low',
+    response_format: { type: 'json_object' },
+    stream: true,
+    max_tokens: 8_000,
+    messages: [
+      { role: 'system', content: moduleRevisionPrompt() },
+      { role: 'user', content: JSON.stringify({
+        feedback: feedback.data,
+        route: { title: roadmap.title, goal: roadmap.goal },
+        level: { title: level.title, outcome: level.outcome, exercise: level.exercise },
+        module: { title: module.title, topics: module.topics },
+        references: level.resources.map(({ sourceId, use }) => ({ title: sources.get(sourceId), use })),
+      }) },
+    ],
+  })
+  const candidate = await readDeepSeekResult(await completionStream(response), signal, { onPhase })
+  signal.throwIfAborted()
+  const revised = RoadmapModuleContentSchema.safeParse(candidate)
+  if (!revised.success) throw new GenerationError('invalid_result')
+  return revised.data
 }

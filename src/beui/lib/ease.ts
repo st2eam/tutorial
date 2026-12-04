@@ -11,6 +11,9 @@ export const EASE_DRAWER = [0.32, 0.72, 0, 1] as const;
 /** CSS string form of EASE_OUT for inline style transitions. */
 export const EASE_OUT_CSS = "cubic-bezier(0.16, 1, 0.3, 1)";
 
+/** Matches the state transition in interaction.css. */
+export const CONTROL_DURATION = 0.18;
+
 /** Press feedback on buttons and other tappable surfaces. */
 export const SPRING_PRESS = {
   type: "spring",

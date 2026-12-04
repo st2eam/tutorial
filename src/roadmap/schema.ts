@@ -19,8 +19,10 @@ const levelFields = {
   prerequisites: z.array(id).max(6),
 }
 const topic = z.strictObject({ label: text(80), detail: text(320) })
-const module = z.strictObject({ id, title: text(80), topics: z.array(topic).min(1).max(8) })
-const modules = z.array(module).max(9)
+export const RoadmapModuleContentSchema = z.strictObject({ title: text(80), topics: z.array(topic).min(1).max(8) })
+const modules = z.array(RoadmapModuleContentSchema.extend({ id })).max(9)
+export type RoadmapModuleContent = z.infer<typeof RoadmapModuleContentSchema>
+export const RevisionFeedbackSchema = text(1000)
 const references = z.array(resourceRef).max(3)
 const levelSchema = z.strictObject({
   ...levelFields,

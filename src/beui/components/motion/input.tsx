@@ -3,20 +3,17 @@
 
 import {
   AnimatePresence,
-  animate,
   motion,
   useReducedMotion,
 } from "motion/react";
 import {
   forwardRef,
-  useEffect,
   useId,
-  useRef,
   useState,
   type InputHTMLAttributes,
   type ReactNode,
 } from "react";
-import { EASE_OUT } from "../../lib/ease";
+import { CONTROL_DURATION, EASE_OUT } from "../../lib/ease";
 import { cn } from "../../lib/utils";
 
 export type InputClassNames = {
@@ -50,7 +47,7 @@ export interface InputProps extends Omit<
   defaultValue?: string;
   /** Called with the new text on every edit. */
   onChange?: (value: string) => void;
-  /** Truthy error triggers a shake, red border and (if a string) a message. */
+  /** Truthy error shows a red border and (if a string) a message. */
   error?: string | boolean;
   /** Reserve one message line so validation does not shift nearby content. */
   reserveErrorLine?: boolean;
@@ -98,23 +95,11 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
 
   const [focused, setFocused] = useState(false);
 
-  const fieldRef = useRef<HTMLDivElement>(null);
-
   const hasError = Boolean(error);
   const errorMessage = typeof error === "string" ? error : null;
 
   // Right edge shows the success check, otherwise the caller's right icon.
   const rightSlot = success ? null : rightIcon;
-
-  // Shake the field when an error appears.
-  useEffect(() => {
-    if (!fieldRef.current || reduce || !hasError) return;
-    animate(
-      fieldRef.current,
-      { x: [0, -6, 6, -4, 4, -2, 0] },
-      { duration: 0.45 },
-    );
-  }, [hasError, reduce]);
 
   const handleChange = (next: string) => {
     if (!controlled) setInternal(next);
@@ -138,7 +123,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
       ) : null}
 
       <div
-        ref={fieldRef}
+        data-slot="input-field"
         data-state={
           hasError
             ? "error"
@@ -149,7 +134,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
                 : "idle"
         }
         className={cn(
-          "relative h-11 overflow-hidden rounded-full border transition-colors duration-200",
+          "relative h-11 overflow-hidden rounded-full border",
           "border-border",
           focused && !hasError && "border-foreground/40 ring-2 ring-ring/40",
           hasError && "border-destructive ring-2 ring-destructive/25",
@@ -213,7 +198,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
               strokeLinejoin="round"
               initial={reduce ? { pathLength: 1 } : { pathLength: 0 }}
               animate={{ pathLength: 1 }}
-              transition={{ duration: 0.35, ease: EASE_OUT }}
+              transition={{ duration: CONTROL_DURATION, ease: EASE_OUT }}
             />
           </motion.svg>
         ) : rightSlot ? (
@@ -245,7 +230,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
                   ? { opacity: 0 }
                   : { opacity: 0, y: -4, filter: "blur(4px)" }
               }
-              transition={{ duration: 0.2 }}
+              transition={{ duration: CONTROL_DURATION, ease: EASE_OUT }}
               className={cn(
                 "px-1 text-xs text-destructive",
                 classNames?.errorMessage,

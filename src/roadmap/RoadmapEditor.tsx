@@ -4,6 +4,7 @@ import { Dialog } from '../beui/Dialog'
 import { Notice } from '../beui/Notice'
 import { Input } from '../beui/components/motion/input'
 import { PromptField } from '../beui/components/prompt-input'
+import { RoadmapRevision, type EditRoadmap, type ReviseModule } from './RoadmapRevision'
 import { RoadmapDraftLevelSchema, RoadmapDraftSchema, type Roadmap, type RoadmapLevel } from './schema'
 
 export type RoadmapEditorAction = { kind: 'route' | 'delete' } | { kind: 'level'; level: RoadmapLevel }
@@ -12,16 +13,21 @@ const routeFields = RoadmapDraftSchema.shape
 const stageTitle = routeFields.stages.element.shape.title
 const levelFields = RoadmapDraftLevelSchema.shape
 
-export function RoadmapEditor({ action, roadmap, onClose, onEdit, onDelete }: {
+export function RoadmapEditor({ action, roadmap, hasKey, online, onClose, onEdit, onRevise, onDelete }: {
   action: RoadmapEditorAction; roadmap: Roadmap; onClose: () => void;
-  onEdit: (change: (roadmap: Roadmap) => Roadmap) => Promise<boolean>; onDelete: () => Promise<boolean>;
+  hasKey: boolean; online: boolean; onEdit: EditRoadmap; onRevise: ReviseModule; onDelete: () => Promise<boolean>;
 }) {
   const saving = useRef(false)
   const [busy, setBusy] = useState(false)
+  const [mode, setMode] = useState<'manual' | 'ai'>('manual')
   const [error, setError] = useState('')
   const [baseline] = useState(roadmap)
   const deleting = action.kind === 'delete'
   const level = action.kind === 'level' ? action.level : undefined
+  const canRevise = !deleting && (level
+    ? level.modules.length > 0
+    : roadmap.stages.some((stage) => stage.levels.some((item) => item.modules.length > 0)))
+  const revising = canRevise && mode === 'ai'
   const title = deleting ? '删除路线？' : level ? '编辑等级' : '编辑路线'
   const fields = deleting ? [] : level ? [
     { name: 'title', label: '等级名称', value: level.title, limit: levelFields.title.maxLength },
@@ -39,6 +45,20 @@ export function RoadmapEditor({ action, roadmap, onClose, onEdit, onDelete }: {
     if (!saving.current) onClose()
   }
 
+  async function save(operation: () => Promise<boolean>) {
+    if (saving.current) return false
+    saving.current = true
+    setBusy(true)
+    try {
+      const success = await operation()
+      if (success) onClose()
+      return success
+    } finally {
+      saving.current = false
+      setBusy(false)
+    }
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (saving.current) return
@@ -49,10 +69,8 @@ export function RoadmapEditor({ action, roadmap, onClose, onEdit, onDelete }: {
       return
     }
     const changes = Object.fromEntries(values.filter(({ previous, value }) => previous !== value).map(({ name, value }) => [name, value]))
-    saving.current = true
-    setBusy(true)
     setError('')
-    const success = deleting ? await onDelete() : await onEdit((stored) => {
+    const success = await save(() => deleting ? onDelete() : onEdit((stored) => {
       if (level) return {
         ...stored,
         stages: stored.stages.map((stage) => ({
@@ -65,20 +83,18 @@ export function RoadmapEditor({ action, roadmap, onClose, onEdit, onDelete }: {
         goal: changes.goal ?? stored.goal,
         stages: stored.stages.map((stage) => ({ ...stage, title: changes[`stage-${stage.id}`] ?? stage.title })),
       }
-    })
-    if (success) {
-      onClose()
-      return
-    }
-    saving.current = false
-    setBusy(false)
-    setError(deleting ? '未能删除路线，请重试。' : '未能保存修改，请重试。')
+    }))
+    if (!success) setError(deleting ? '未能删除路线，请重试。' : '未能保存修改，请重试。')
   }
 
   return <Dialog labelledBy="roadmap-editor-title" describedBy={deleting ? 'roadmap-delete-description' : undefined} onDismiss={dismiss}>
     <h2 id="roadmap-editor-title">{title}</h2>
     {deleting && <p id="roadmap-delete-description">「{roadmap.title}」及其学习进度将从此浏览器删除，操作无法撤销。</p>}
-    <form onSubmit={(event) => void submit(event)}>
+    {canRevise && <div className="roadmap-editor-modes" role="group" aria-label="编辑方式">
+      <Button className="button button--plain" type="button" aria-pressed={!revising} aria-controls="roadmap-manual-edit" disabled={busy} onClick={() => setMode('manual')}>手动编辑</Button>
+      <Button className="button button--plain" type="button" aria-pressed={revising} aria-controls="roadmap-ai-edit" disabled={busy} onClick={() => setMode('ai')}>AI 修正模块</Button>
+    </div>}
+    <form id="roadmap-manual-edit" hidden={revising} onSubmit={(event) => void submit(event)}>
       {!deleting && <fieldset className="roadmap-editor-fields" disabled={busy} aria-label={title}>
         {fields.map(({ name, label, value, limit, multiline }, index) => multiline
           ? <div key={name} className="roadmap-editor-field">
@@ -95,5 +111,9 @@ export function RoadmapEditor({ action, roadmap, onClose, onEdit, onDelete }: {
         </Button>
       </div>
     </form>
+    {canRevise && <div id="roadmap-ai-edit" hidden={!revising}>
+      <RoadmapRevision roadmap={roadmap} levelId={level?.id} hasKey={hasKey} online={online} saving={busy}
+        onRequest={onRevise} onEdit={(change) => save(() => onEdit(change))} onClose={dismiss} />
+    </div>}
   </Dialog>
 }

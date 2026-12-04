@@ -6,7 +6,7 @@ const FRAME_LIMIT = 256_000
 const ANSWER_LIMIT = 128_000
 const chunkSchema = z.object({ choices: z.array(z.object({
   index: z.literal(0),
-  delta: z.object({ content: z.string().nullish() }),
+  delta: z.object({ content: z.string().nullish(), reasoning_content: z.string().nullish() }),
   finish_reason: z.string().nullable(),
 })).max(1) })
 const refusal = z.strictObject({ refusal: z.literal(true) })
@@ -139,10 +139,26 @@ async function* sse(body: ReadableStream<Uint8Array>, signal: AbortSignal) {
   }
 }
 
-export async function readDeepSeekDraft(body: ReadableStream<Uint8Array>, signal: AbortSignal, onPreview: (preview: RoadmapPreview) => void): Promise<unknown> {
-  const preview = previews(onPreview)
+export type ModelPhase = 'thinking' | 'writing'
+
+type StreamUpdates = {
+  onContent?: (content: string) => void
+  onPhase?: (phase: ModelPhase) => void
+  onReasoning?: (text: string) => void
+}
+
+export function readDeepSeekDraft(body: ReadableStream<Uint8Array>, signal: AbortSignal, {
+  onPreview, ...updates
+}: Omit<StreamUpdates, 'onContent'> & { onPreview: (preview: RoadmapPreview) => void }) {
+  return readDeepSeekResult(body, signal, { ...updates, onContent: previews(onPreview) })
+}
+
+export async function readDeepSeekResult(body: ReadableStream<Uint8Array>, signal: AbortSignal, {
+  onContent, onPhase, onReasoning,
+}: StreamUpdates = {}): Promise<unknown> {
   let answer = ''
   let stopped = false
+  let phase: ModelPhase | undefined
   for await (const data of sse(body, signal)) {
     if (data.trim() === '[DONE]') {
       if (!stopped) throw new GenerationError('unavailable')
@@ -158,14 +174,23 @@ export async function readDeepSeekDraft(body: ReadableStream<Uint8Array>, signal
     const choice = chunk.data.choices[0]
     if (!choice) continue
     if (stopped) throw new GenerationError('invalid_result')
-    const { delta: { content }, finish_reason: finish } = choice
+    const { delta: { content, reasoning_content: reasoning }, finish_reason: finish } = choice
     if (finish === 'content_filter') throw new GenerationError('refusal')
     if (finish === 'aborted' || finish === 'insufficient_system_resource') throw new GenerationError('unavailable')
     if (finish !== null && finish !== 'stop') throw new GenerationError('invalid_result')
+    if (reasoning?.trim() && phase === undefined) {
+      phase = 'thinking'
+      onPhase?.(phase)
+    }
+    if (reasoning) onReasoning?.(reasoning)
+    if (content?.trim() && phase !== 'writing') {
+      phase = 'writing'
+      onPhase?.(phase)
+    }
     if (content) {
       answer += content
       if (answer.length > ANSWER_LIMIT) throw new GenerationError('invalid_result')
-      preview(content)
+      onContent?.(content)
     }
     stopped = finish === 'stop'
   }

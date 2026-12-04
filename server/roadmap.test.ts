@@ -45,6 +45,7 @@ describe('DeepSeek provider', () => {
       messages: [{ role: 'system', content: expect.stringContaining('# 学习路线编排') }, { role: 'user' }],
     })
     expect(plan.json).not.toHaveProperty('tools')
+    expect(plan.json.messages[0].content).toContain('路线文案校对（Humanizer-zh）')
     expect(JSON.parse(plan.json.messages[1].content)).toEqual({ topic: '前端', research })
     for (const { init } of [search, plan]) {
       expect(init).toMatchObject({ method: 'POST', headers: { Authorization: 'Bearer test', 'Content-Type': 'application/json' }, redirect: 'error' })

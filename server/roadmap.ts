@@ -1,7 +1,8 @@
 import { readFile } from 'node:fs/promises'
 import { z } from 'zod'
+import { roadmapSystemPrompt } from '../src/roadmap/generationPrompt.ts'
 import {
-  assembleRoadmap, RoadmapDraftSchema, trustedWebUrl,
+  assembleRoadmap, trustedWebUrl,
   type GenerationFailure, type Roadmap, type RoadmapSource,
 } from '../src/roadmap/schema.ts'
 
@@ -9,7 +10,6 @@ const DEEPSEEK_URL = 'https://api.deepseek.com'
 const MODEL = 'deepseek-flash'
 const SKILL = new URL('../.agents/skills/learning-roadmap/SKILL.md', import.meta.url)
 const RESULT_LIMIT = 12
-const DRAFT_FORMAT = JSON.stringify(z.toJSONSchema(RoadmapDraftSchema))
 const searchResponse = z.object({ results: z.array(z.unknown()) })
 const searchResult = z.object({ title: z.string(), url: z.string(), summary: z.string(), snippet: z.string() })
 const chatResponse = z.object({ choices: z.array(z.object({
@@ -93,7 +93,7 @@ export function createProvider(apiKey: string | undefined, request = fetch): Res
         stream: false,
         max_tokens: 16_000,
         messages: [
-          { role: 'system', content: `${skill}\n\n按此 JSON Schema 输出单个 JSON 对象，安全拒绝除外：\n${DRAFT_FORMAT}` },
+          { role: 'system', content: roadmapSystemPrompt(skill) },
           { role: 'user', content: JSON.stringify({ topic, research }) },
         ],
       }, signal, 'invalid_result')

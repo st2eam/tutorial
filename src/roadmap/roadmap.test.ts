@@ -1,7 +1,35 @@
 import { describe, expect, it } from 'vitest'
+import { parseRoadmapBackup, serializeRoadmapBackup } from './backup'
 import { exampleRoadmap, legacyRoadmap } from './fixtures'
 import { localCourseLinks } from './localCourses'
 import { RoadmapDraftSchema, RoadmapSchema, SavedRoadmapSchema, StoredRoadmapSchema } from './schema'
+
+describe('roadmap backup files', () => {
+  const saved = {
+    id: '31a5dbf7-474a-4b55-b78b-792a5345ae6b',
+    topic: '学习网页开发',
+    createdAt: '2025-01-02T03:04:05.000Z',
+    completed: ['html'],
+    roadmap: exampleRoadmap,
+  }
+
+  it('round-trips all routes with their sources and learning progress', () => {
+    const entries = [saved, { ...saved, id: 'ba082940-abf7-4b94-835e-dc719d6ef615', completed: ['html', 'links'] }]
+    expect(parseRoadmapBackup(serializeRoadmapBackup(entries))).toEqual(entries)
+  })
+
+  it('accepts the existing single-route download and migrates a legacy single-route file', () => {
+    expect(parseRoadmapBackup(JSON.stringify(saved))).toEqual([saved])
+    const legacy = { ...saved, roadmap: legacyRoadmap }
+    expect(parseRoadmapBackup(`\uFEFF${JSON.stringify(legacy)}`)).toEqual([StoredRoadmapSchema.parse(legacy)])
+  })
+
+  it('rejects malformed, empty and partially invalid backups', () => {
+    expect(parseRoadmapBackup('{broken')).toBeUndefined()
+    expect(parseRoadmapBackup(serializeRoadmapBackup([]))).toBeUndefined()
+    expect(parseRoadmapBackup(serializeRoadmapBackup([saved, { ...saved, completed: ['unknown'] }]))).toBeUndefined()
+  })
+})
 
 describe('saved route format', () => {
   it('validates a real route shaped like the map', () => {

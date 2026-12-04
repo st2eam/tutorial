@@ -1,17 +1,18 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, Check, ChevronRight, Download, Guitar, Music2, Pencil, RefreshCw, Trash2, X } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, Check, ChevronDown, ChevronRight, Download, Guitar, Music2, Pencil, RefreshCw, Route, Trash2, Upload, X } from 'lucide-react'
 import { COURSES_VISIBLE } from '../courseVisibility'
 import { Button, ButtonLink } from '../beui/Button'
 import { Notice } from '../beui/Notice'
 import { Card } from '../beui/components/motion/card'
 import { PromptInput } from '../beui/components/prompt-input'
 import { RoadmapEditor, type RoadmapEditorAction } from './RoadmapEditor'
+import type { EditRoadmap, ReviseModule } from './RoadmapRevision'
 import { localCourseLinks } from './localCourses'
 import { TOPIC_LIMIT, TopicSchema, type GenerationFailure, type Roadmap, type SavedRoadmap } from './schema'
-import { downloadRoadmap } from './storage'
+import { downloadRoadmap, downloadRoadmaps, parseRoadmapBackup } from './backup'
 import { RoadmapOverview } from './ExampleRoadmapPage'
 import { RoadmapLevelPage } from './ExampleLevelZero'
-import { savedRoadmapLinks } from './roadmapNavigation'
+import { openSettings, savedRoadmapLinks, settingsLink } from './roadmapNavigation'
 import { previewKey, type LevelPreview, type RoadmapPreview } from './deepSeekStream'
 import type { GenerationProgress, GenerationStage } from './useRoadmaps'
 import { initialTopicPresets, pickTopicPresets, rememberTopicPresets } from './topicPresets'
@@ -27,65 +28,116 @@ function requiredProgress(roadmap: Roadmap, completedIds: ReadonlySet<string>) {
   return { required, done, label: done === required.length ? '必修已完成' : `必修 ${done}/${required.length}` }
 }
 
-export function RoadmapHome({ topic, onTopic, onStart, hasKey, online, busy, entries, readError, hasStarted }: {
+function HomeLink({ href, title, detail, icon }: { href: string; title: string; detail?: string; icon: ReactNode }) {
+  return <li>
+    <ButtonLink className="home-link" href={href}>
+      <span className="home-link-icon" aria-hidden="true">{icon}</span>
+      <span className="home-link-title">{title}</span>
+      {detail && <small>{detail}</small>}
+      <ChevronRight className="home-link-arrow" size={17} aria-hidden="true" />
+    </ButtonLink>
+  </li>
+}
+
+export function RoadmapHome({ topic, onTopic, onStart, hasKey, online, busy, entries, readError, hasStarted, onImport }: {
   topic: string; onTopic: (topic: string) => void; onStart: () => void; hasKey: boolean; online: boolean; busy: boolean;
   entries: SavedRoadmap[]; readError: boolean; hasStarted: boolean;
+  onImport: (entries: SavedRoadmap[]) => Promise<{ added: number; skipped: number }>;
 }) {
   const input = useRef<HTMLTextAreaElement>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
   const [examples, setExamples] = useState(initialTopicPresets)
+  const [importing, setImporting] = useState(false)
+  const [backupNotice, setBackupNotice] = useState<{ tone: 'success' | 'info' | 'destructive'; text: string }>()
   useEffect(() => { rememberTopicPresets(examples) }, [examples])
 
+  async function importFile(file?: File) {
+    if (!file || importing) return
+    setImporting(true)
+    setBackupNotice(undefined)
+    try {
+      const text = await file.text()
+      const parsed = parseRoadmapBackup(text)
+      if (!parsed) {
+        setBackupNotice({ tone: 'destructive', text: '无法导入。请选择拾艺导出的学习路线 JSON 文件。' })
+        return
+      }
+      try {
+        const { added, skipped } = await onImport(parsed)
+        const duplicates = skipped ? `已跳过 ${skipped} 条重复路线。` : ''
+        setBackupNotice({ tone: added ? 'success' : 'info', text: added ? `已导入 ${added} 条路线。${duplicates}` : duplicates })
+      } catch {
+        setBackupNotice({ tone: 'destructive', text: '无法保存导入的路线。请检查浏览器的站点存储权限或剩余空间，再试一次。' })
+      }
+    } catch {
+      setBackupNotice({ tone: 'destructive', text: '无法读取该文件。请重新选择文件。' })
+    } finally {
+      setImporting(false)
+    }
+  }
+
+  const validTopic = TopicSchema.safeParse(topic).success
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (TopicSchema.safeParse(topic).success && !busy && online) onStart()
+    if (validTopic && hasKey && !busy && online) onStart()
   }
   return <div className="roadmap-home">
     <section className="roadmap-intro">
       <h1 className="roadmap-heading" id="page-heading">你想学什么？</h1>
       <div className="topic-form">
-        <PromptInput className="topic-composer" inputRef={input} aria-labelledby="page-heading" placeholder="例如：从零开始学摄影，能拍好人像" name="topic" maxLength={TOPIC_LIMIT} value={topic} onValueChange={onTopic} onSubmit={submit} required>
+        <PromptInput className="topic-composer" inputRef={input} aria-labelledby="page-heading" placeholder="写下你的学习目标" name="topic" maxLength={TOPIC_LIMIT} value={topic} onValueChange={onTopic} onSubmit={submit} required>
           <div className="topic-actions">
             {busy ? <ButtonLink className="button button--primary" href="#/generate">查看生成进度 <ArrowRight size={17} aria-hidden="true" /></ButtonLink>
-              : !hasKey ? <ButtonLink className="button button--primary" href="#/settings">配置 DeepSeek 密钥 <ArrowRight size={17} aria-hidden="true" /></ButtonLink>
-                : <Button className="button button--primary" type="submit" disabled={!online || !TopicSchema.safeParse(topic).success}>生成路线 <ArrowRight size={17} aria-hidden="true" /></Button>}
+              : !hasKey ? <ButtonLink className="button button--primary" href={settingsLink('home')} onClick={(event) => openSettings('home', event)}>配置 DeepSeek 密钥 <ArrowRight size={17} aria-hidden="true" /></ButtonLink>
+                : <Button className="button button--primary" type="submit" disabled={!online || !validTopic}>生成路线 <ArrowRight size={17} aria-hidden="true" /></Button>}
           </div>
         </PromptInput>
         {!online && <Notice tone="warning" role="status" className="topic-notice">离线时无法生成路线。</Notice>}
         <div className="topic-examples" role="group" aria-label="学习目标示例">
           {examples.map((example) => <Button key={example} type="button" onClick={() => { onTopic(example); input.current?.focus() }}>{example}</Button>)}
-          <Button type="button" onClick={() => setExamples(pickTopicPresets(examples))}><RefreshCw size={14} aria-hidden="true" /> 换一批</Button>
+          <Button className="topic-refresh" type="button" aria-label="换一批学习目标示例" onClick={() => setExamples(pickTopicPresets(examples))}><RefreshCw size={14} aria-hidden="true" /> 换一批</Button>
         </div>
       </div>
     </section>
-    <Card className="example-entry" variant="muted">
-      <ButtonLink className="example-entry-link" href="#/example">
-        <span><small>探索示例路线</small><strong>AI 工程师学习路线</strong><span>从基础到生产环境，探索 16 个等级。</span></span>
-        <ArrowRight size={21} aria-hidden="true" />
-      </ButtonLink>
-    </Card>
-    {entries.length > 0 || readError ? <section className="roadmap-home-section" aria-labelledby="saved-roadmaps">
-      <div className="roadmap-section-head"><h2 id="saved-roadmaps">我的路线</h2></div>
+    <section className="roadmap-home-section" aria-labelledby="home-roadmaps">
+      <div className="roadmap-section-head roadmap-library-head">
+        <h2 id="home-roadmaps">学习路线</h2>
+        <div className="roadmap-backup-actions">
+          <Button className="button button--plain" type="button" disabled={importing} onClick={() => fileInput.current?.click()}>
+            <Upload size={16} aria-hidden="true" />{importing ? '正在导入…' : '导入路线'}
+          </Button>
+          <Button className="button button--plain" type="button" disabled={!entries.length} onClick={() => downloadRoadmaps(entries)}>
+            <Download size={16} aria-hidden="true" />导出路线
+          </Button>
+          <input ref={fileInput} hidden type="file" accept=".json,application/json" aria-label="选择学习路线 JSON 文件" onChange={(event) => {
+            void importFile(event.currentTarget.files?.[0])
+            event.currentTarget.value = ''
+          }} />
+        </div>
+      </div>
       {readError && <Notice tone="warning" role="status">暂时无法读取此浏览器中的路线。</Notice>}
-      {entries.length > 0 && <ul className="saved-roadmaps">{entries.map((entry) => {
-        const { label } = requiredProgress(entry.roadmap, new Set(entry.completed))
-        return <li key={entry.id}><ButtonLink href={`#/roadmap/${entry.id}`}>
-          <span>{entry.roadmap.title}</span><small>{label}</small><ChevronRight size={17} aria-hidden="true" />
-        </ButtonLink></li>
-      })}</ul>}
-    </section> : null}
+      {backupNotice && <Notice tone={backupNotice.tone} role={backupNotice.tone === 'destructive' ? 'alert' : 'status'}>{backupNotice.text}</Notice>}
+      <ul className="home-link-list" role="list">
+        {entries.map((entry) => {
+          const { label } = requiredProgress(entry.roadmap, new Set(entry.completed))
+          return <HomeLink key={entry.id} href={`#/roadmap/${entry.id}`} title={entry.roadmap.title} detail={label} icon={<Route size={19} />} />
+        })}
+        <HomeLink href="#/example" title="AI 工程师学习路线" detail="示例" icon={<Route size={19} />} />
+      </ul>
+    </section>
     {COURSES_VISIBLE && <section className="roadmap-home-section" aria-labelledby="home-courses">
       <div className="roadmap-section-head"><h2 id="home-courses">课程</h2><a href={hasStarted ? '#/today' : '#/skills'}>{hasStarted ? '继续学习' : '浏览课程'} <ArrowRight size={16} aria-hidden="true" /></a></div>
-      <ul className="home-courses">{courses.map(({ title, description, href, Icon }) => <li key={href}>
-        <a href={href}><Icon size={25} strokeWidth={1.45} aria-hidden="true" /><span><strong>{title}</strong><small>{description}</small></span><ArrowUpRight size={18} aria-hidden="true" /></a>
-      </li>)}</ul>
+      <ul className="home-link-list" role="list">{courses.map(({ title, description, href, Icon }) =>
+        <HomeLink key={href} href={href} title={title} detail={description} icon={<Icon size={19} />} />
+      )}</ul>
     </section>}
   </div>
 }
 
 const stages = [
-  { id: 'searching', label: '搜索学习资料' },
-  { id: 'planning', label: '编排学习路线' },
-  { id: 'saving', label: '保存学习路线' },
+  { id: 'searching', label: '搜索资料', active: '正在搜索资料' },
+  { id: 'planning', label: '编排路线', active: '正在编排路线' },
+  { id: 'saving', label: '保存路线', active: '正在保存路线' },
 ] as const
 
 const failures: Record<GenerationFailure, string> = {
@@ -110,14 +162,17 @@ function previewText(item?: RoadmapPreview) {
   return item?.kind === 'level' ? undefined : item?.text
 }
 
-function GenerationLevel({ item, stageTitle }: { item: LevelPreview; stageTitle?: string }) {
+function GenerationLevel({ item, hasStageTitle }: { item: LevelPreview; hasStageTitle: boolean }) {
   const { fields } = item
+  const Heading = hasStageTitle ? 'h4' : 'h3'
   return <>
-    <div className="generation-node-heading">
-      <span>{item.complete ? <Check size={15} aria-hidden="true" /> : null}{item.complete ? '已生成' : '正在生成'}</span>
-      {stageTitle && <span>{stageTitle}</span>}
-    </div>
-    <h3>{fields.title || '学习等级'}</h3>
+    {fields.title && <Heading>
+      <span className="generation-node-icon">
+        {item.complete ? <Check size={15} aria-hidden="true" /> : <span className="generation-current-dot" aria-hidden="true" />}
+        <span className="visually-hidden">{item.complete ? '已生成：' : '正在生成：'}</span>
+      </span>
+      {fields.title}
+    </Heading>}
     {summaryFields.some(({ field }) => fields[field]) && <dl>
       {summaryFields.map(({ field, label }) => fields[field] && <div key={field}>
         <dt>{label}</dt><dd>{fields[field]}</dd>
@@ -126,87 +181,191 @@ function GenerationLevel({ item, stageTitle }: { item: LevelPreview; stageTitle?
   </>
 }
 
+function useFollowOutput(update: object | string) {
+  const scrollArea = useRef<HTMLDivElement>(null)
+  const [following, setFollowing] = useState(true)
+  function updateFollowing() {
+    const area = scrollArea.current
+    if (area && area.clientHeight > 0) {
+      setFollowing(area.scrollHeight - area.clientHeight - area.scrollTop <= 24)
+    }
+  }
+
+  useLayoutEffect(() => {
+    const area = scrollArea.current
+    if (!area || !following) return
+    const frame = requestAnimationFrame(() => {
+      if (area.clientHeight === 0) return
+      area.scrollTop = area.scrollHeight
+      if (area.getBoundingClientRect().bottom > window.innerHeight) area.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [update, following])
+  return { scrollArea, following, updateFollowing, followLatest: () => setFollowing(true) }
+}
+
+function SearchCallPanel({ search, stage }: { search: NonNullable<GenerationProgress['search']>; stage: GenerationStage }) {
+  const { parameters, sources } = search
+  const label = sources ? `${sources.length} 条资料`
+    : stage === 'searching' ? '请求中' : stage === 'canceled' ? '已取消' : '未获取可用资料'
+  return <details className="generation-trace" open={stage === 'searching'}>
+    <summary><ChevronDown size={16} aria-hidden="true" /><span>搜索资料调用</span><small>{label}</small></summary>
+    <div className="generation-trace-content">
+      <code>POST /v1/tools/search</code>
+      <pre className="generation-search-parameters" aria-label="搜索请求参数">{JSON.stringify(parameters, null, 2)}</pre>
+      {sources && <ul className="generation-search-sources" aria-label="采用的搜索结果" tabIndex={0}>
+        {sources.map(({ id, title, url, evidence }) => <li key={id}>
+          <a href={url} target="_blank" rel="noreferrer">{title} <ArrowUpRight size={14} aria-hidden="true" /></a>
+          <p>{evidence}</p>
+        </li>)}
+      </ul>}
+    </div>
+  </details>
+}
+
+function ReasoningPanel({ text, truncated, active }: { text: string; truncated?: boolean; active: boolean }) {
+  const { scrollArea, following, updateFollowing, followLatest } = useFollowOutput(text)
+  return <details className="generation-trace" open={active}>
+    <summary><ChevronDown size={16} aria-hidden="true" /><span>DeepSeek 思考内容</span></summary>
+    <div className="generation-reasoning-scroll" ref={scrollArea} onScroll={updateFollowing} role="region" aria-label="DeepSeek 返回的思考文本" tabIndex={0}>
+      <p>{text}</p>
+      {truncated && <small>后续思考文本超出显示长度。</small>}
+    </div>
+    {active && !following && <div className="generation-stream-footer">
+      <Button className="button button--plain" type="button" onClick={followLatest}><ArrowDown size={15} aria-hidden="true" /> 跳到最新</Button>
+    </div>}
+  </details>
+}
+
 function GenerationPreview({ items }: { items: Record<string, RoadmapPreview> }) {
+  const { scrollArea, following, updateFollowing, followLatest } = useFollowOutput(items)
   const title = previewText(items.title)
   const goal = previewText(items.goal)
-  const levels = Object.values(items).filter((item): item is LevelPreview => item.kind === 'level')
-  const last = levels[levels.length - 1]
-  const active = last && !last.complete ? last : undefined
-  const completed = levels.filter((item) => item.complete).reverse()
-  const latest = completed[0]
-  const stageTitle = (stage: number) => previewText(items[`stage-${stage}`])
+  const groups = new Map<number, LevelPreview[]>()
+  let completed = 0
+  let latest: LevelPreview | undefined
+  for (const item of Object.values(items)) {
+    if (item.kind !== 'stage' && item.kind !== 'level') continue
+    let group = groups.get(item.stage)
+    if (!group) {
+      group = []
+      groups.set(item.stage, group)
+    }
+    if (item.kind !== 'level') continue
+    group.push(item)
+    if (item.complete) {
+      completed += 1
+      latest = item
+    }
+  }
 
-  return <Card className="generation-preview" role="region" aria-labelledby="preview-heading">
-    <div className="generation-preview-heading">
-      <h2 id="preview-heading">路线草稿</h2>
-      {latest && <span>{completed.length} 个等级已生成</span>}
-    </div>
+  return <Card className="generation-preview" role="region" aria-labelledby="generation-preview-heading">
+    <h2 id="generation-preview-heading" className="generation-preview-title">{title || '路线草稿'}</h2>
     <span className="visually-hidden" role="status">
-      {latest ? `已生成 ${completed.length} 个等级。最近完成：${latest.fields.title}。` : ''}
+      {latest ? `已生成 ${completed} 个等级。最近完成：${latest.fields.title}。` : ''}
     </span>
-    {title && <p className="generation-preview-title">{title}</p>}
-    {goal && <p>{goal}</p>}
-    {active && <div className="generation-node generation-node--active" key={previewKey(active)}>
-      <GenerationLevel item={active} stageTitle={stageTitle(active.stage)} />
+    <div className="generation-preview-scroll" ref={scrollArea} onScroll={updateFollowing} tabIndex={0} aria-label="流式路线正文">
+      {goal && <p>{goal}</p>}
+      {[...groups].map(([stage, group]) => {
+        const stageTitle = previewText(items[`stage-${stage}`])
+        return <div className="generation-preview-stage" key={stage}>
+          {stageTitle && <h3>{stageTitle}</h3>}
+          {group.length > 0 && <ul className="generation-node-list" role="list">
+            {group.map((item) => <li className={`generation-node generation-node--${item.complete ? 'complete' : 'active'}`} key={previewKey(item)}>
+              <GenerationLevel item={item} hasStageTitle={Boolean(stageTitle)} />
+            </li>)}
+          </ul>}
+        </div>
+      })}
+    </div>
+    {!following && <div className="generation-stream-footer">
+      <Button className="button button--plain" type="button" onClick={followLatest}><ArrowDown size={15} aria-hidden="true" /> 跳到最新</Button>
     </div>}
-    {latest && <ul className="generation-node-list" aria-label="已生成的等级，最新在前" role="list">
-      {completed.map((item) => <li className="generation-node generation-node--complete" key={previewKey(item)}>
-        <GenerationLevel item={item} stageTitle={stageTitle(item.stage)} />
-      </li>)}
-    </ul>}
   </Card>
 }
 
-export function RoadmapGeneration({ topic, stage, generation, failure, retry, cancel, hasKey, online, latestId }: {
+function PlanningTimer({ startedAt }: { startedAt: number }) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const interval = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(interval)
+  }, [])
+  return <span className="planning-timer">已用时 {Math.max(0, Math.floor((now - startedAt) / 1000))} 秒</span>
+}
+
+type RoadmapEdits = { onEdit: EditRoadmap; onRevise: ReviseModule; onDelete: () => Promise<boolean> }
+
+export function RoadmapGeneration({ topic, stage, generation, failure, retry, cancel, hasKey, online, result }: {
   topic: string; stage: GenerationStage; generation: GenerationProgress; failure: GenerationFailure; retry: () => void; cancel: () => void;
-  hasKey: boolean; online: boolean; latestId?: string;
+  hasKey: boolean; online: boolean; result?: { entry: SavedRoadmap } & RoadmapEdits;
 }) {
-  const { search, plan, saved, preview } = generation
+  const [editing, setEditing] = useState(false)
+  const { search, reasoning, reasoningTruncated, plan, saved, preview, modelPhase, planningStartedAt } = generation
+  const planningStatus = modelPhase === 'writing' ? '正在输出路线' : modelPhase === 'thinking' ? '模型正在思考' : '等待模型响应'
   const index = stages.findIndex(({ id }) => stage === id)
   const running = index !== -1
   const needsKey = !hasKey || (stage === 'error' && failure === 'unconfigured')
-  const searchSummary = search ? `筛选出 ${search.count} 条可引用资料。${search.titles.length ? `包括：${search.titles.join('、')}。` : ''}` : ''
-  const planSummary = plan ? `已编排 ${plan.stages} 个阶段、${plan.levels} 个等级。${plan.first ? `从「${plan.first}」开始。` : ''}` : ''
-  const saveSummary = saved === true ? '已保存到此浏览器。'
-    : saved === false ? '未能保存。本次仍可查看路线，并在详情页下载备份。' : ''
-  const summaries = [searchSummary, planSummary, saveSummary]
+  const canRetry = TopicSchema.safeParse(topic).success
+  const summaries = [
+    search?.sources ? `${search.sources.length} 条资料` : '',
+    plan ? `${plan.stages} 个阶段 · ${plan.levels} 个等级` : '',
+    saved === true ? '已存到浏览器' : '',
+  ]
+  const saveWarning = '未能保存到浏览器。可在路线详情页下载备份。'
   const status = stage === 'error' ? failures[failure]
     : stage === 'canceled' ? '已取消生成。'
-    : stage === 'idle' ? topic ? '没有正在运行的任务。' : '先输入一个学习目标。'
-    : stage === 'complete' ? saveSummary
-    : [summaries[index - 1], stages[index]?.label].filter(Boolean).join(' ')
-  return <section className="generation-page">
-    <ButtonLink className="route-back" href="#/"><ArrowLeft size={16} aria-hidden="true" /> 修改目标</ButtonLink>
+    : stage === 'idle' ? canRetry ? '' : '先输入一个学习目标。'
+    : stage === 'complete' ? saved === false ? saveWarning : '路线已保存到此浏览器。'
+    : stage === 'planning' ? planningStatus : stages[index].active
+  return <section className="generation-page generation-workbench">
+    <div className="generation-topline">
+      <ButtonLink className="route-back" href="#/"><ArrowLeft size={16} aria-hidden="true" /> {topic ? '修改目标' : '返回学习路线'}</ButtonLink>
+      {running && stage !== 'saving' && <Button className="button button--plain" type="button" onClick={cancel}>取消生成 <X size={16} aria-hidden="true" /></Button>}
+    </div>
     <h1 className="roadmap-heading" id="page-heading">{running ? '正在生成路线' : stage === 'complete' ? '路线已生成' : '生成学习路线'}</h1>
     {topic && <p className="generation-topic">{topic}</p>}
-    {(running || summaries.some(Boolean)) && <ol className="generation-track" aria-label="生成阶段">
-      {stages.map(({ id, label }, i) => {
-        const done = Boolean(summaries[i]) && !(id === 'saving' && saved === false)
-        return <li key={id} aria-current={i === index ? 'step' : undefined} className={done ? 'is-past' : i === index ? 'is-running' : ''}>
-          <span className="generation-step-icon" aria-hidden="true">{done ? <Check size={14} /> : i + 1}</span>
-          <div className="generation-step-content"><span>{label}</span>
-            {summaries[i] && <p className="generation-stage-summary">{summaries[i]}</p>}
-            {id === 'planning' && stage === 'planning' && Object.keys(preview).length === 0 && <p>正在准备第一个学习等级。</p>}
-          </div>
-        </li>
-      })}
-    </ol>}
+    {(running || summaries.some(Boolean)) && <Card className="generation-process">
+      <ol className="generation-track" aria-label="生成阶段" role="list">
+        {stages.map(({ id, label }, i) => {
+          const done = Boolean(summaries[i])
+          const current = i === index
+          const saveFailed = id === 'saving' && saved === false
+          return <li key={id} aria-current={current ? 'step' : undefined} className={done ? 'is-past' : current ? 'is-running' : saveFailed ? 'is-failed' : ''}>
+            <span className="generation-step-icon" aria-hidden="true">{done ? <Check size={14} /> : saveFailed ? <X size={14} /> : <span className="generation-current-dot" />}</span>
+            <div className="generation-step-content"><strong>{label}</strong>
+              {summaries[i] && <p className="generation-stage-summary">{summaries[i]}</p>}
+            </div>
+          </li>
+        })}
+      </ol>
+      {running && <div className="generation-progress-status"><span>{status}</span>
+        {stage === 'planning' && planningStartedAt !== undefined && <PlanningTimer startedAt={planningStartedAt} />}
+      </div>}
+    </Card>}
     <span className="visually-hidden" role="status">{status}</span>
-    {!running && (stage !== 'complete' || saved === false) && <Notice className="generation-status" role="group" tone={stage === 'error' ? 'destructive' : saved === false ? 'warning' : 'info'}>{status}</Notice>}
+    {!running && ((stage !== 'complete' && status) || saved === false) && <Notice className="generation-status" role="group" tone={stage === 'error' ? 'destructive' : saved === false ? 'warning' : 'info'}>{status}</Notice>}
+    {!online && !running && stage !== 'complete' && canRetry && <Notice className="generation-status" tone="warning" role="status">连网后可生成路线。</Notice>}
     <div className="generation-actions">
-      {running && stage !== 'saving' && <Button className="button button--plain" type="button" onClick={cancel}>取消生成 <X size={16} aria-hidden="true" /></Button>}
-      {!running && stage !== 'complete' && needsKey && <ButtonLink className="button button--primary" href="#/settings">配置 DeepSeek 密钥 <ArrowRight size={17} aria-hidden="true" /></ButtonLink>}
-      {!running && stage !== 'complete' && hasKey && TopicSchema.safeParse(topic).success && <Button className={`button ${needsKey ? 'button--plain' : 'button--primary'}`} type="button" disabled={!online} onClick={retry}>重新生成 <ArrowRight size={17} aria-hidden="true" /></Button>}
-      {stage === 'complete' && latestId && <ButtonLink className="button button--primary" href={`#/roadmap/${latestId}`}>查看路线 <ArrowRight size={17} aria-hidden="true" /></ButtonLink>}
+      {!running && stage !== 'complete' && needsKey && canRetry && <ButtonLink className="button button--primary" href={settingsLink('generate')} onClick={(event) => openSettings('generate', event)}>配置 DeepSeek 密钥 <ArrowRight size={17} aria-hidden="true" /></ButtonLink>}
+      {!running && stage !== 'complete' && !needsKey && canRetry && <Button className="button button--primary" type="button" disabled={!online} onClick={retry}>{stage === 'idle' ? '生成路线' : '重新生成'} <ArrowRight size={17} aria-hidden="true" /></Button>}
     </div>
-    {stage === 'planning' && Object.keys(preview).length > 0 && <GenerationPreview items={preview} />}
+    {search && <SearchCallPanel search={search} stage={stage} />}
+    {reasoning && <ReasoningPanel text={reasoning} truncated={reasoningTruncated} active={stage === 'planning' && modelPhase === 'thinking'} />}
+    {Object.keys(preview).length > 0 && <GenerationPreview items={preview} />}
+    {stage === 'complete' && result && <RoadmapOverview embedded roadmap={result.entry.roadmap} links={savedRoadmapLinks(result.entry.id)} toolbar={
+      <div className="generation-actions">
+        <ButtonLink className="button button--primary" href={savedRoadmapLinks(result.entry.id).overview}>查看路线详情 <ArrowRight size={17} aria-hidden="true" /></ButtonLink>
+        <Button className="button button--plain" type="button" onClick={() => setEditing(true)}><Pencil size={16} aria-hidden="true" /> 编辑路线</Button>
+      </div>
+    } />}
+    {result && editing && <RoadmapEditor action={{ kind: 'route' }} roadmap={result.entry.roadmap} hasKey={hasKey} online={online}
+      onClose={() => setEditing(false)} onEdit={result.onEdit} onRevise={result.onRevise} onDelete={result.onDelete} />}
   </section>
 }
 
-export function SavedRoadmapPage({ entry, levelId, online, unsaved, onToggle, onEdit, onDelete }: {
-  entry: SavedRoadmap; levelId?: string; online: boolean; unsaved: boolean; onToggle: (id: string) => void;
-  onEdit: (change: (roadmap: Roadmap) => Roadmap) => Promise<boolean>; onDelete: () => Promise<boolean>;
-}) {
+export function SavedRoadmapPage({ entry, levelId, online, hasKey, unsaved, onToggle, onEdit, onRevise, onDelete }: {
+  entry: SavedRoadmap; levelId?: string; online: boolean; hasKey: boolean; unsaved: boolean; onToggle: (id: string) => void;
+} & RoadmapEdits) {
   const { roadmap, completed } = entry
   const [editor, setEditor] = useState<RoadmapEditorAction>()
   const links = savedRoadmapLinks(entry.id)
@@ -216,27 +375,34 @@ export function SavedRoadmapPage({ entry, levelId, online, unsaved, onToggle, on
   const next = required.find((level) => !completedIds.has(level.id) && level.prerequisites.every((id) => completedIds.has(id)))
   const active = levels.find(({ id }) => id === levelId)
   const related = COURSES_VISIBLE ? localCourseLinks(`${entry.topic} ${roadmap.title}`) : []
+  const downloadAction = <Button className="button button--plain" type="button" onClick={() => downloadRoadmap(entry)}><Download size={16} aria-hidden="true" /> 下载</Button>
+  const saveNotice = unsaved && <Notice tone="warning" role="status">此浏览器未能保存路线或进度。关闭前可下载备份。</Notice>
   return <>
-    {levelId === undefined ? <RoadmapOverview roadmap={roadmap} links={links} /> : <RoadmapLevelPage roadmap={roadmap} links={links} levelId={levelId} online={online} />}
-    {(levelId === undefined || active) && <Card className="saved-roadmap-controls" size="compact" role="region" aria-label={active ? '等级管理' : '路线管理'}>
-      {unsaved && <Notice tone="warning" role="status">此浏览器未能保存路线或进度。关闭前可下载备份。</Notice>}
-      <div className="roadmap-detail-actions">
-        {active ? <>
-          <Button className="button button--plain" type="button" onClick={() => setEditor({ kind: 'level', level: active })}><Pencil size={16} aria-hidden="true" /> 编辑等级</Button>
-          <Button className="button button--primary" type="button" onClick={() => onToggle(active.id)} aria-pressed={completedIds.has(active.id)}><Check size={16} aria-hidden="true" /> {completedIds.has(active.id) ? '撤销完成' : '标记完成'}</Button>
-        </> : <>
+    {levelId === undefined
+      ? <RoadmapOverview roadmap={roadmap} links={links} toolbar={
+        <div className="roadmap-detail-actions" role="group" aria-label="路线管理">
           <Button className="button button--plain" type="button" onClick={() => setEditor({ kind: 'route' })}><Pencil size={16} aria-hidden="true" /> 编辑路线</Button>
           <Button className="button button--plain roadmap-delete" type="button" onClick={() => setEditor({ kind: 'delete' })}><Trash2 size={16} aria-hidden="true" /> 删除路线</Button>
-        </>}
-        {(!active || unsaved) && <Button className="button button--plain" type="button" onClick={() => downloadRoadmap(entry)}><Download size={16} aria-hidden="true" /> 下载</Button>}
-      </div>
-      {!active && <div className="route-progress">
+          {downloadAction}
+        </div>
+      } />
+      : <RoadmapLevelPage roadmap={roadmap} links={links} levelId={levelId} online={online} notice={saveNotice} toolbar={active && (
+        <div className="roadmap-detail-actions" role="group" aria-label="等级管理">
+          <Button className="button button--plain" type="button" onClick={() => setEditor({ kind: 'level', level: active })}><Pencil size={16} aria-hidden="true" /> 编辑等级</Button>
+          <Button className="button button--primary" type="button" onClick={() => onToggle(active.id)} aria-pressed={completedIds.has(active.id)}><Check size={16} aria-hidden="true" /> {completedIds.has(active.id) ? '撤销完成' : '标记完成'}</Button>
+          {unsaved && downloadAction}
+        </div>
+      )} />}
+    {levelId === undefined && <Card className="saved-roadmap-controls" size="compact" role="region" aria-label="学习进度">
+      {saveNotice}
+      <div className="route-progress">
         <progress max={required.length} value={done} aria-label="必修学习进度" />
         <span aria-live="polite">{label}</span>
         {next && <ButtonLink href={links.level(next.id, levels.indexOf(next))}>下一步 <ArrowRight size={15} aria-hidden="true" /></ButtonLink>}
-      </div>}
+      </div>
     </Card>}
     {levelId === undefined && related.length > 0 && <section className="roadmap-home-section roadmap-related"><div className="roadmap-section-head"><h2>站内课程</h2></div><ul className="saved-roadmaps">{related.map(({ title, href }) => <li key={href}><a href={href}><BookOpen size={17} aria-hidden="true" /><span>{title}</span><ChevronRight size={17} aria-hidden="true" /></a></li>)}</ul></section>}
-    {editor && <RoadmapEditor action={editor} roadmap={roadmap} onClose={() => setEditor(undefined)} onEdit={onEdit} onDelete={onDelete} />}
+    {editor && <RoadmapEditor action={editor} roadmap={roadmap} hasKey={hasKey} online={online}
+      onClose={() => setEditor(undefined)} onEdit={onEdit} onRevise={onRevise} onDelete={onDelete} />}
   </>
 }

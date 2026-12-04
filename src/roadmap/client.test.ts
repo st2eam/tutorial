@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { requestRoadmap } from './client'
+import { requestModuleRevision, requestRoadmap } from './client'
 import { exampleRoadmap } from './fixtures'
 import { GenerationError } from './schema'
 
@@ -46,12 +46,16 @@ describe('browser DeepSeek generation', () => {
     const position = { kind: 'level', stage: 0, level: 0 }
     const summary = { type: 'preview', preview: { ...position, complete: true, fields: { title, outcome, exercise, success } } }
     try {
-      upstream.push(': keep-alive\r\n\r\n' + frame({ reasoning_content: 'PRIVATE-THOUGHT' }) + frame({ content: answer.slice(0, cut) }))
+      upstream.push(': keep-alive\r\n\r\n' + frame({ reasoning_content: 'PRIVATE-THOUGHT' }) + frame({ reasoning_content: 'MORE-THOUGHT' }) + frame({ content: answer.slice(0, cut) }))
       await vi.waitFor(() => expect(onUpdate).toHaveBeenCalledWith({ type: 'preview', preview: { ...position, complete: false, fields: { title, outcome: partialOutcome } } }))
       expect(onUpdate).toHaveBeenCalledWith({ type: 'preview', preview: { kind: 'title', text: draft.title } })
       expect(onUpdate).not.toHaveBeenCalledWith(summary)
       expect(resolved).not.toHaveBeenCalled()
-      expect(onUpdate.mock.calls[0]).toEqual([{ type: 'planning', search: { count: 2, titles: sources.map(({ title }) => title) } }])
+      const parameters = { query: '学前端', count: 12, need_content: false }
+      expect(onUpdate.mock.calls.slice(0, 2)).toEqual([
+        [{ type: 'searching', search: { parameters } }],
+        [{ type: 'planning', search: { parameters, sources: sources.map((source) => ({ ...source, evidence: 'Relevant material' })) } }],
+      ])
 
       const detail = draft.stages[0].levels[0].modules[0].topics[0].detail
       const detailCut = answer.indexOf(detail) + Math.floor(detail.length / 2)
@@ -71,7 +75,15 @@ describe('browser DeepSeek generation', () => {
     }
     expect(onUpdate).toHaveBeenCalledWith({ type: 'preview', preview: { kind: 'stage', stage: 0, text: draft.stages[0].title } })
     expect(onUpdate.mock.calls.filter(([update]) => update.type === 'preview' && update.preview.kind === 'level' && update.preview.complete)).toHaveLength(5)
-    expect(JSON.stringify(onUpdate.mock.calls)).not.toContain('PRIVATE-THOUGHT')
+    expect(onUpdate.mock.calls.map(([update]) => update).filter(({ type }) => type === 'reasoning')).toEqual([
+      { type: 'reasoning', text: 'PRIVATE-THOUGHT' },
+      { type: 'reasoning', text: 'MORE-THOUGHT' },
+    ])
+    expect(JSON.stringify(onUpdate.mock.calls.filter(([update]) => update.type === 'preview'))).not.toContain('PRIVATE-THOUGHT')
+    expect(onUpdate.mock.calls.map(([update]) => update).filter(({ type }) => type === 'model')).toEqual([
+      { type: 'model', phase: 'thinking' },
+      { type: 'model', phase: 'writing' },
+    ])
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['https://api.deepseek.com/v1/tools/search', 'https://api.deepseek.com/chat/completions'])
     for (const [, init] of fetchMock.mock.calls) {
       expect(init).toMatchObject({ headers: { Authorization: 'Bearer sk-test', 'Content-Type': 'application/json' }, method: 'POST', credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error', cache: 'no-store' })
@@ -81,6 +93,7 @@ describe('browser DeepSeek generation', () => {
     const plan = JSON.parse(String(fetchMock.mock.calls[1][1]?.body))
     expect(plan).toMatchObject({ model: 'deepseek-flash', stream: true, thinking: { type: 'enabled' }, reasoning_effort: 'high', response_format: { type: 'json_object' } })
     expect(plan.messages[0].content).toContain('# 学习路线编排')
+    expect(plan.messages[0].content).toContain('路线文案校对（Humanizer-zh）')
     expect(JSON.parse(plan.messages[1].content)).toMatchObject({ topic: '学前端', research: { sources } })
   })
 
@@ -135,7 +148,7 @@ describe('browser DeepSeek generation', () => {
     const onUpdate = vi.fn()
     await expect(requestRoadmap('test', '🎸'.repeat(130), signal(), onUpdate, fetchMock)).resolves.toEqual(exampleRoadmap)
     expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({ query: '🎸'.repeat(128), count: 12, need_content: false })
-    expect(onUpdate.mock.calls[0][0].search.count).toBe(2)
+    expect(onUpdate.mock.calls[1][0].search.sources).toHaveLength(2)
   })
 
   it.each([{}, { results: [] }, { results: [{ ...results[0], url: 'javascript:abc' }] }])('stops before compiling if search produced no usable sources (%j)', async (payload) => {
@@ -143,7 +156,7 @@ describe('browser DeepSeek generation', () => {
     const onUpdate = vi.fn()
     await expect(requestRoadmap('test', '前端', signal(), onUpdate, request)).rejects.toMatchObject({ code: 'search' })
     expect(request).toHaveBeenCalledOnce()
-    expect(onUpdate).not.toHaveBeenCalled()
+    expect(onUpdate.mock.calls.map(([update]) => update.type)).toEqual(['searching'])
   })
 
   it.each([[401, 'unconfigured'], [402, 'balance'], [429, 'rate_limit'], [503, 'unavailable']])('does not surface or retry API errors (%s)', async (status, code) => {
@@ -187,11 +200,41 @@ describe('browser DeepSeek generation', () => {
     const onUpdate = vi.fn()
     const pending = requestRoadmap('test', '前端', cancel.signal, onUpdate, request)
     upstream.push(frame({ content: '{"title":"Draft"' }))
-    await vi.waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(4))
     const expected = kind === 'timeout' ? new GenerationError('timeout') : new DOMException('Canceled', 'AbortError')
     cancel.abort(expected)
     await expect(pending).rejects.toBe(expected)
     await vi.waitFor(() => expect(upstream.cancel).toHaveBeenCalledOnce())
-    expect(onUpdate).toHaveBeenCalledTimes(2)
+    expect(onUpdate).toHaveBeenCalledTimes(4)
+  })
+})
+
+describe('DeepSeek module revision', () => {
+  const input = { levelId: 'html', moduleId: 'learning', feedback: '把主题说明改成一条具体练习。' }
+  const revised = { title: 'HTML 练习', topics: [{ label: '段落', detail: '用两个段落分别介绍你的兴趣和技能。' }] }
+  const response = (answer: object) => sse(frame({ reasoning_content: 'PRIVATE-THOUGHT' }) + frame({ content: JSON.stringify(answer) }) + frame({}, 'stop') + end)
+
+  it('sends only the chosen module and its learning context and returns validated content', async () => {
+    const request = intercept(response(revised))
+    const onPhase = vi.fn()
+    await expect(requestModuleRevision('test', exampleRoadmap, input, signal(), onPhase, request)).resolves.toEqual(revised)
+    expect(request).toHaveBeenCalledOnce()
+    expect(request.mock.calls[0][0]).toBe('https://api.deepseek.com/chat/completions')
+    const body = JSON.parse(String(request.mock.calls[0][1]?.body))
+    const { id: _, ...module } = exampleRoadmap.stages[0].levels[0].modules[0]
+    expect(JSON.parse(body.messages[1].content)).toMatchObject({ feedback: input.feedback, module })
+    expect(body.messages[0].content).toContain('Humanizer-zh')
+    expect(onPhase.mock.calls).toEqual([['thinking'], ['writing']])
+  })
+
+  it('rejects replacement IDs, full-roadmap results and unknown module targets', async () => {
+    for (const invalid of [{ ...revised, id: 'another-module' }, draft]) {
+      await expect(requestModuleRevision('test', exampleRoadmap, input, signal(), vi.fn(), intercept(response(invalid))))
+        .rejects.toMatchObject({ code: 'invalid_result' })
+    }
+    const request = intercept()
+    await expect(requestModuleRevision('test', exampleRoadmap, { ...input, moduleId: 'missing' }, signal(), vi.fn(), request))
+      .rejects.toMatchObject({ code: 'bad_request' })
+    expect(request).not.toHaveBeenCalled()
   })
 })

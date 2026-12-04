@@ -623,6 +623,7 @@ export function ScorePlayer({ song, task, bpm, simplified, standalone = false, c
             style={{ left: target.left, top: target.top, width: target.width, height: target.height }}
             type="button"
             aria-label={`第 ${target.bar} 小节${indexes.length > 1 ? `，第 ${visit} 次演奏位置` : ''}，打开小节操作`}
+            pressScale={1}
             aria-pressed={isSelectedHere}
             aria-current={isPlayingHere ? 'step' : undefined}
             onClick={(event) => openMeasureMenu(target.bar, event.currentTarget)}
