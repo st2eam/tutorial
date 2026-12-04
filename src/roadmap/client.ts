@@ -3,13 +3,16 @@ import skill from '../../.agents/skills/learning-roadmap/SKILL.md?raw'
 import { DeepSeekKeySchema } from './credentials'
 import { readDeepSeekDraft, readDeepSeekResult, type ModelPhase, type RoadmapPreview } from './deepSeekStream'
 import { moduleRevisionPrompt, roadmapSystemPrompt } from './generationPrompt'
+import { describeModelIssues, ModelOutputError, type ModelValidationIssue } from './roadmapDiagnostics'
 import {
-  assembleRoadmap, GenerationError, RevisionFeedbackSchema, RoadmapModuleContentSchema, TopicSchema, trustedWebUrl,
+  GenerationError, RevisionFeedbackSchema, RoadmapModuleContentSchema, TopicSchema, trustedWebUrl, validateRoadmapCandidate,
   type Roadmap, type RoadmapModuleContent, type RoadmapSource,
 } from './schema'
 
 const DEEPSEEK_URL = 'https://api.deepseek.com'
 const RESULT_LIMIT = 12
+const MAX_REPAIRS = 2
+const repairInstruction = '如果输入包含 repair，它是网站对上一轮输出的校验结果。根据 issues 中的路径和错误要求修正，在同一学习目标和检索资料下重新输出一条完整路线，不能只输出补丁。继续遵守安全规则、字段限制和资料引用约束。'
 const searchResponse = z.object({ results: z.array(z.unknown()) })
 const searchResult = z.object({ title: z.string(), url: z.string(), summary: z.string(), snippet: z.string() })
 
@@ -19,6 +22,7 @@ export type SearchCall = { parameters: SearchParameters; sources?: SearchSource[
 export type GenerationUpdate =
   | { type: 'searching'; search: SearchCall }
   | { type: 'planning'; search: SearchCall }
+  | { type: 'retry'; retry: number; maxRetries: number }
   | { type: 'preview'; preview: RoadmapPreview }
   | { type: 'model'; phase: ModelPhase }
   | { type: 'reasoning'; text: string }
@@ -100,27 +104,41 @@ export async function requestRoadmap(apiKey: string, topic: string, signal: Abor
   const sources = extractSources(results)
   onUpdate({ type: 'planning', search: { parameters, sources } })
 
-  const response = await post('/chat/completions', {
-    model: 'deepseek-flash',
-    thinking: { type: 'enabled' },
-    reasoning_effort: 'high',
-    response_format: { type: 'json_object' },
-    stream: true,
-    max_tokens: 16_000,
-    messages: [
-      { role: 'system', content: roadmapSystemPrompt(skill) },
-      { role: 'user', content: JSON.stringify({ topic: target.data, research: { sources } }) },
-    ],
-  })
-  const candidate = await readDeepSeekDraft(await completionStream(response), signal, {
-    onPreview: (preview) => onUpdate({ type: 'preview', preview }),
-    onPhase: (phase) => onUpdate({ type: 'model', phase }),
-    onReasoning: (text) => onUpdate({ type: 'reasoning', text }),
-  })
-  signal.throwIfAborted()
-  const roadmap = assembleRoadmap(candidate, sources)
-  if (!roadmap) throw new GenerationError('invalid_result')
-  return roadmap
+  const prompt = roadmapSystemPrompt(skill)
+  const input = { topic: target.data, research: { sources } }
+  let issues: ModelValidationIssue[] | undefined
+  for (let attempt = 1; ; attempt++) {
+    const repair = issues && { previousAttempt: attempt - 1, issues }
+    try {
+      const response = await post('/chat/completions', {
+        model: 'deepseek-flash',
+        thinking: { type: 'enabled' },
+        reasoning_effort: 'high',
+        response_format: { type: 'json_object' },
+        stream: true,
+        max_tokens: 16_000,
+        messages: [
+          { role: 'system', content: repair ? `${prompt}\n\n${repairInstruction}` : prompt },
+          { role: 'user', content: JSON.stringify(repair ? { ...input, repair } : input) },
+        ],
+      })
+      const candidate = await readDeepSeekDraft(await completionStream(response), signal, {
+        onPreview: (preview) => onUpdate({ type: 'preview', preview }),
+        onPhase: (phase) => onUpdate({ type: 'model', phase }),
+        onReasoning: (text) => onUpdate({ type: 'reasoning', text }),
+      })
+      signal.throwIfAborted()
+      const result = validateRoadmapCandidate(candidate, sources)
+      if (result.success) return result.data
+      throw new ModelOutputError(describeModelIssues(result.error.issues))
+    } catch (cause) {
+      signal.throwIfAborted()
+      if (!(cause instanceof ModelOutputError)) throw cause
+      if (attempt > MAX_REPAIRS) throw new ModelOutputError(cause.issues, attempt)
+      issues = cause.issues
+      onUpdate({ type: 'retry', retry: attempt, maxRetries: MAX_REPAIRS })
+    }
+  }
 }
 
 export async function requestModuleRevision(

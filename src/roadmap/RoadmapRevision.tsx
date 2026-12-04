@@ -116,7 +116,7 @@ export function RoadmapRevision({ roadmap, levelId, hasKey, online, saving, onRe
           setFeedback(value)
           setProposal(undefined)
           setError('')
-        }} placeholder="例如，把这个模块的练习改成一个可以独立完成的小案例" maxLength={feedbackLimit} required />
+        }} placeholder="例如，用一个具体案例解释这个模块的主题" maxLength={feedbackLimit} required />
       </div>
     </fieldset>
     {!hasKey && <Notice className="roadmap-editor-error" tone="warning">请先配置 DeepSeek 密钥。 <ButtonLink className="route-back" href="#/settings">打开设置</ButtonLink></Notice>}

@@ -23,12 +23,12 @@ export function RoadmapOverview({ roadmap, links, toolbar, embedded = false }: {
   const range = (start: number, end: number) => start === end ? String(start) : `${start}–${end}`
   const backLink = <ButtonLink className="example-back" href="#/"><ArrowLeft size={16} aria-hidden="true" /> 返回我的路线</ButtonLink>
   return <article className={`example-roadmap${embedded ? ' example-roadmap--embedded' : ''}`} aria-labelledby={embedded ? 'generation-result-title' : undefined}>
+    {!embedded && toolbar && <div className="roadmap-top-bar roadmap-overview-toolbar">{backLink}{toolbar}</div>}
     {embedded ? <header className="generation-result-header">
       <h2 id="generation-result-title">{roadmap.title}</h2>
       <p>{roadmap.goal}</p>
       {toolbar}
     </header> : <header className={`example-hero${toolbar ? ' example-hero--managed' : ''}`}>
-      {toolbar && <div className="roadmap-top-bar">{backLink}{toolbar}</div>}
       <div className="example-hero-copy">
         {!toolbar && backLink}
         <h1 id="page-heading">{roadmap.title}</h1>

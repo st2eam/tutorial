@@ -5,8 +5,7 @@ import { Button, ButtonLink } from '../beui/Button'
 import { Notice } from '../beui/Notice'
 import { Card } from '../beui/components/motion/card'
 import { PromptInput } from '../beui/components/prompt-input'
-import { RoadmapEditor, type RoadmapEditorAction } from './RoadmapEditor'
-import type { EditRoadmap, ReviseModule } from './RoadmapRevision'
+import { RoadmapEditorDialog } from './RoadmapEditor'
 import { localCourseLinks } from './localCourses'
 import { TOPIC_LIMIT, TopicSchema, type GenerationFailure, type Roadmap, type SavedRoadmap } from './schema'
 import { downloadRoadmap, downloadRoadmaps, parseRoadmapBackup } from './backup'
@@ -14,6 +13,7 @@ import { RoadmapOverview } from './ExampleRoadmapPage'
 import { RoadmapLevelPage } from './ExampleLevelZero'
 import { openSettings, savedRoadmapLinks, settingsLink } from './roadmapNavigation'
 import { previewKey, type LevelPreview, type RoadmapPreview } from './deepSeekStream'
+import { modelIssueLocation } from './roadmapDiagnostics'
 import type { GenerationProgress, GenerationStage } from './useRoadmaps'
 import { initialTopicPresets, pickTopicPresets, rememberTopicPresets } from './topicPresets'
 
@@ -147,7 +147,7 @@ const failures: Record<GenerationFailure, string> = {
   balance: 'DeepSeek 余额不足。请检查账户余额后再试。',
   search: '没有找到可引用的学习资料。可以把目标描述得更具体，再试一次。',
   refusal: '这项请求无法生成学习路线。可以修改目标后再试。',
-  invalid_result: '路线数据没有通过校验，请重试。',
+  invalid_result: 'DeepSeek 的响应格式异常，未能读取路线。请重试。',
   timeout: '生成超时。请重试，或缩小学习范围。',
   unavailable: '暂时无法连接 DeepSeek 或生成已中断。请检查网络后再试。',
 }
@@ -226,7 +226,7 @@ function SearchCallPanel({ search, stage }: { search: NonNullable<GenerationProg
 function ReasoningPanel({ text, truncated, active }: { text: string; truncated?: boolean; active: boolean }) {
   const { scrollArea, following, updateFollowing, followLatest } = useFollowOutput(text)
   return <details className="generation-trace" open={active}>
-    <summary><ChevronDown size={16} aria-hidden="true" /><span>DeepSeek 思考内容</span></summary>
+    <summary><ChevronDown size={16} aria-hidden="true" /><span>思考内容</span></summary>
     <div className="generation-reasoning-scroll" ref={scrollArea} onScroll={updateFollowing} role="region" aria-label="DeepSeek 返回的思考文本" tabIndex={0}>
       <p>{text}</p>
       {truncated && <small>后续思考文本超出显示长度。</small>}
@@ -293,15 +293,20 @@ function PlanningTimer({ startedAt }: { startedAt: number }) {
   return <span className="planning-timer">已用时 {Math.max(0, Math.floor((now - startedAt) / 1000))} 秒</span>
 }
 
-type RoadmapEdits = { onEdit: EditRoadmap; onRevise: ReviseModule; onDelete: () => Promise<boolean> }
+function EditRoadmapLink({ href, level = false }: { href: string; level?: boolean }) {
+  return <ButtonLink className="button button--plain" href={href}><Pencil size={16} aria-hidden="true" /> {level ? '编辑等级' : '编辑路线'}</ButtonLink>
+}
 
 export function RoadmapGeneration({ topic, stage, generation, failure, retry, cancel, hasKey, online, result }: {
   topic: string; stage: GenerationStage; generation: GenerationProgress; failure: GenerationFailure; retry: () => void; cancel: () => void;
-  hasKey: boolean; online: boolean; result?: { entry: SavedRoadmap } & RoadmapEdits;
+  hasKey: boolean; online: boolean; result?: SavedRoadmap;
 }) {
-  const [editing, setEditing] = useState(false)
-  const { search, reasoning, reasoningTruncated, plan, saved, preview, modelPhase, planningStartedAt } = generation
-  const planningStatus = modelPhase === 'writing' ? '正在输出路线' : modelPhase === 'thinking' ? '模型正在思考' : '等待模型响应'
+  const completed = stage === 'complete' ? result : undefined
+  const completedLinks = completed && savedRoadmapLinks(completed.id)
+  const { search, reasoning, reasoningTruncated, plan, saved, preview, modelPhase, planningStartedAt, retry: repair, validation } = generation
+  const modelStatus = modelPhase === 'writing' ? '正在输出路线' : modelPhase === 'thinking' ? '模型正在思考' : '等待模型响应'
+  const planningStatus = repair ? `正在自动修正路线（${repair.current}/${repair.max}） · ${modelStatus}` : modelStatus
+  const validationFailure = stage === 'error' && failure === 'invalid_result' ? validation : undefined
   const index = stages.findIndex(({ id }) => stage === id)
   const running = index !== -1
   const needsKey = !hasKey || (stage === 'error' && failure === 'unconfigured')
@@ -312,7 +317,9 @@ export function RoadmapGeneration({ topic, stage, generation, failure, retry, ca
     saved === true ? '已存到浏览器' : '',
   ]
   const saveWarning = '未能保存到浏览器。可在路线详情页下载备份。'
-  const status = stage === 'error' ? failures[failure]
+  const status = stage === 'error' ? validationFailure
+    ? `路线已自动修正 ${validationFailure.attempts - 1} 次，仍未通过校验，未保存。可以缩小学习范围后再试。`
+    : failures[failure]
     : stage === 'canceled' ? '已取消生成。'
     : stage === 'idle' ? canRetry ? '' : '先输入一个学习目标。'
     : stage === 'complete' ? saved === false ? saveWarning : '路线已保存到此浏览器。'
@@ -321,6 +328,7 @@ export function RoadmapGeneration({ topic, stage, generation, failure, retry, ca
     <div className="generation-topline">
       <ButtonLink className="route-back" href="#/"><ArrowLeft size={16} aria-hidden="true" /> {topic ? '修改目标' : '返回学习路线'}</ButtonLink>
       {running && stage !== 'saving' && <Button className="button button--plain" type="button" onClick={cancel}>取消生成 <X size={16} aria-hidden="true" /></Button>}
+      {completedLinks && <EditRoadmapLink href={completedLinks.edit()} />}
     </div>
     <h1 className="roadmap-heading" id="page-heading">{running ? '正在生成路线' : stage === 'complete' ? '路线已生成' : '生成学习路线'}</h1>
     {topic && <p className="generation-topic">{topic}</p>}
@@ -343,7 +351,13 @@ export function RoadmapGeneration({ topic, stage, generation, failure, retry, ca
       </div>}
     </Card>}
     <span className="visually-hidden" role="status">{status}</span>
-    {!running && ((stage !== 'complete' && status) || saved === false) && <Notice className="generation-status" role="group" tone={stage === 'error' ? 'destructive' : saved === false ? 'warning' : 'info'}>{status}</Notice>}
+    {!running && ((stage !== 'complete' && status) || saved === false) && <Notice className="generation-status" role="group" tone={stage === 'error' ? 'destructive' : saved === false ? 'warning' : 'info'}>
+      <div>{status}
+        {validationFailure && <ul className="generation-validation-issues" aria-label="最后一次校验发现的问题">
+          {validationFailure.issues.map(({ path, message }, i) => <li key={i}><strong>{modelIssueLocation(path)}：</strong>{message}</li>)}
+        </ul>}
+      </div>
+    </Notice>}
     {!online && !running && stage !== 'complete' && canRetry && <Notice className="generation-status" tone="warning" role="status">连网后可生成路线。</Notice>}
     <div className="generation-actions">
       {!running && stage !== 'complete' && needsKey && canRetry && <ButtonLink className="button button--primary" href={settingsLink('generate')} onClick={(event) => openSettings('generate', event)}>配置 DeepSeek 密钥 <ArrowRight size={17} aria-hidden="true" /></ButtonLink>}
@@ -352,22 +366,20 @@ export function RoadmapGeneration({ topic, stage, generation, failure, retry, ca
     {search && <SearchCallPanel search={search} stage={stage} />}
     {reasoning && <ReasoningPanel text={reasoning} truncated={reasoningTruncated} active={stage === 'planning' && modelPhase === 'thinking'} />}
     {Object.keys(preview).length > 0 && <GenerationPreview items={preview} />}
-    {stage === 'complete' && result && <RoadmapOverview embedded roadmap={result.entry.roadmap} links={savedRoadmapLinks(result.entry.id)} toolbar={
+    {completed && completedLinks && <RoadmapOverview embedded roadmap={completed.roadmap} links={completedLinks} toolbar={
       <div className="generation-actions">
-        <ButtonLink className="button button--primary" href={savedRoadmapLinks(result.entry.id).overview}>查看路线详情 <ArrowRight size={17} aria-hidden="true" /></ButtonLink>
-        <Button className="button button--plain" type="button" onClick={() => setEditing(true)}><Pencil size={16} aria-hidden="true" /> 编辑路线</Button>
+        <ButtonLink className="button button--primary" href={completedLinks.overview}>查看路线详情 <ArrowRight size={17} aria-hidden="true" /></ButtonLink>
       </div>
     } />}
-    {result && editing && <RoadmapEditor action={{ kind: 'route' }} roadmap={result.entry.roadmap} hasKey={hasKey} online={online}
-      onClose={() => setEditing(false)} onEdit={result.onEdit} onRevise={result.onRevise} onDelete={result.onDelete} />}
   </section>
 }
 
-export function SavedRoadmapPage({ entry, levelId, online, hasKey, unsaved, onToggle, onEdit, onRevise, onDelete }: {
-  entry: SavedRoadmap; levelId?: string; online: boolean; hasKey: boolean; unsaved: boolean; onToggle: (id: string) => void;
-} & RoadmapEdits) {
+export function SavedRoadmapPage({ entry, levelId, online, unsaved, onToggle, onDelete }: {
+  entry: SavedRoadmap; levelId?: string; online: boolean; unsaved: boolean;
+  onToggle: (id: string) => void; onDelete: () => Promise<boolean>;
+}) {
   const { roadmap, completed } = entry
-  const [editor, setEditor] = useState<RoadmapEditorAction>()
+  const [deleting, setDeleting] = useState(false)
   const links = savedRoadmapLinks(entry.id)
   const levels = roadmap.stages.flatMap(({ levels }) => levels)
   const completedIds = new Set(completed)
@@ -381,14 +393,14 @@ export function SavedRoadmapPage({ entry, levelId, online, hasKey, unsaved, onTo
     {levelId === undefined
       ? <RoadmapOverview roadmap={roadmap} links={links} toolbar={
         <div className="roadmap-detail-actions" role="group" aria-label="路线管理">
-          <Button className="button button--plain" type="button" onClick={() => setEditor({ kind: 'route' })}><Pencil size={16} aria-hidden="true" /> 编辑路线</Button>
-          <Button className="button button--plain roadmap-delete" type="button" onClick={() => setEditor({ kind: 'delete' })}><Trash2 size={16} aria-hidden="true" /> 删除路线</Button>
+          <EditRoadmapLink href={links.edit()} />
+          <Button className="button button--plain roadmap-delete" type="button" onClick={() => setDeleting(true)}><Trash2 size={16} aria-hidden="true" /> 删除路线</Button>
           {downloadAction}
         </div>
       } />
       : <RoadmapLevelPage roadmap={roadmap} links={links} levelId={levelId} online={online} notice={saveNotice} toolbar={active && (
         <div className="roadmap-detail-actions" role="group" aria-label="等级管理">
-          <Button className="button button--plain" type="button" onClick={() => setEditor({ kind: 'level', level: active })}><Pencil size={16} aria-hidden="true" /> 编辑等级</Button>
+          <EditRoadmapLink href={links.edit(active.id)} level />
           <Button className="button button--primary" type="button" onClick={() => onToggle(active.id)} aria-pressed={completedIds.has(active.id)}><Check size={16} aria-hidden="true" /> {completedIds.has(active.id) ? '撤销完成' : '标记完成'}</Button>
           {unsaved && downloadAction}
         </div>
@@ -402,7 +414,6 @@ export function SavedRoadmapPage({ entry, levelId, online, hasKey, unsaved, onTo
       </div>
     </Card>}
     {levelId === undefined && related.length > 0 && <section className="roadmap-home-section roadmap-related"><div className="roadmap-section-head"><h2>站内课程</h2></div><ul className="saved-roadmaps">{related.map(({ title, href }) => <li key={href}><a href={href}><BookOpen size={17} aria-hidden="true" /><span>{title}</span><ChevronRight size={17} aria-hidden="true" /></a></li>)}</ul></section>}
-    {editor && <RoadmapEditor action={editor} roadmap={roadmap} hasKey={hasKey} online={online}
-      onClose={() => setEditor(undefined)} onEdit={onEdit} onRevise={onRevise} onDelete={onDelete} />}
+    {deleting && <RoadmapEditorDialog action={{ kind: 'delete', onDelete }} roadmap={roadmap} onClose={() => setDeleting(false)} />}
   </>
 }

@@ -24,9 +24,13 @@ export const exampleLinks: RoadmapLinks = {
   level: (_id, number) => `#/example-level/${number}`,
 }
 
-export function savedRoadmapLinks(id: string): RoadmapLinks {
+export function savedRoadmapLinks(id: string) {
   const overview = `#/roadmap/${encodeURIComponent(id)}`
-  return { overview, level: (levelId) => `${overview}/level/${encodeURIComponent(levelId)}` }
+  return {
+    overview,
+    level: (levelId: string, _number?: number) => `${overview}/level/${encodeURIComponent(levelId)}`,
+    edit: (levelId?: string) => `${overview}/edit${levelId ? `?level=${encodeURIComponent(levelId)}` : ''}`,
+  }
 }
 
 export function scrollToRoadmapSection(id: string) {

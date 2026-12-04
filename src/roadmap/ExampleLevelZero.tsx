@@ -4,6 +4,7 @@ import { Button, ButtonLink } from '../beui/Button'
 import { Card } from '../beui/components/motion/card'
 import type { Roadmap } from './schema'
 import { scrollToRoadmapSection, type RoadmapLinks } from './roadmapNavigation'
+import { practiceFields } from './roadmapEditDraft'
 
 type ContentTopic = { label: string; content: ReactNode }
 
@@ -27,8 +28,8 @@ export function RoadmapLevelPage({ roadmap, levelId, links, online, label = '学
     const priorNumber = levels.findIndex((item) => item.id === id)
     return <li key={id}><a href={links.level(id, priorNumber)}>{levels[priorNumber].title} <ArrowUpRight size={14} aria-hidden="true" /></a></li>
   })}</ul> })
-  for (const [label, detail] of [['练习', level.exercise], ['完成标准', level.success], ['复习', level.review]] as const) {
-    if (detail) supplemental.push({ label, content: <p>{detail}</p> })
+  for (const { name, label } of practiceFields) {
+    if (level[name]) supplemental.push({ label, content: <p>{level[name]}</p> })
   }
   if (level.resources.length) {
     const sources = new Map(roadmap.sources.map((source) => [source.id, source]))

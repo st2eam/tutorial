@@ -4,10 +4,13 @@ import { DeepSeekKeySchema } from './credentials'
 import { previewKey, type ModelPhase, type RoadmapPreview } from './deepSeekStream'
 import { addRoadmaps, deleteRoadmap, loadRoadmaps, saveRoadmap, updateRoadmap } from './storage'
 import { GenerationError, TopicSchema, type GenerationFailure, type Roadmap, type SavedRoadmap } from './schema'
+import { ModelOutputError, type ModelValidationIssue } from './roadmapDiagnostics'
 
 const DRAFT_KEY = 'shiyi.roadmap.draft'
 const DEEPSEEK_STORAGE_KEY = 'shiyi.roadmap.deepseek-key'
 const REASONING_DISPLAY_LIMIT = 128_000
+const GENERATION_TIMEOUT_MS = 150_000
+const REPAIR_TIMEOUT_MS = 90_000
 export type GenerationStage = 'idle' | 'searching' | 'planning' | 'saving' | 'error' | 'canceled' | 'complete'
 export type GenerationProgress = {
   search?: SearchCall
@@ -15,6 +18,8 @@ export type GenerationProgress = {
   reasoningTruncated?: boolean
   modelPhase?: ModelPhase
   planningStartedAt?: number
+  retry?: { current: number; max: number }
+  validation?: { attempts: number; issues: ModelValidationIssue[] }
   preview: Record<string, RoadmapPreview>
   plan?: { stages: number; levels: number }
   saved?: boolean
@@ -141,7 +146,8 @@ export function useRoadmaps() {
     if (active.current || !input.success || !apiKey || !navigator.onLine) return
     const controller = new AbortController()
     active.current = controller
-    const timeout = window.setTimeout(() => controller.abort(new GenerationError('timeout')), 150_000)
+    const abortForTimeout = () => controller.abort(new GenerationError('timeout'))
+    let timeout = window.setTimeout(abortForTimeout, GENERATION_TIMEOUT_MS)
     try { sessionStorage.setItem(DRAFT_KEY, input.data) } catch { /* Draft persistence is optional. */ }
     setGenerationTopic(input.data)
     setGeneration({ preview: {} })
@@ -156,6 +162,12 @@ export function useRoadmaps() {
           } else if (update.type === 'planning') {
             setGeneration({ search: update.search, planningStartedAt: Date.now(), preview: {} })
             setStage('planning')
+          } else if (update.type === 'retry') {
+            window.clearTimeout(timeout)
+            timeout = window.setTimeout(abortForTimeout, REPAIR_TIMEOUT_MS)
+            setGeneration(({ search, planningStartedAt }) => ({
+              search, planningStartedAt, preview: {}, retry: { current: update.retry, max: update.maxRetries },
+            }))
           } else if (update.type === 'model') {
             setGeneration((current) => ({ ...current, modelPhase: update.phase }))
           } else if (update.type === 'reasoning') {
@@ -180,8 +192,11 @@ export function useRoadmaps() {
         setGeneration((current) => ({ ...current, preview: {}, saved, latestId: id }))
         setStage('complete')
       } catch (error) {
-        setGeneration((current) => ({ ...current, preview: {} }))
         const cause = controller.signal.aborted ? controller.signal.reason : error
+        setGeneration((current) => ({
+          ...current, preview: {},
+          validation: cause instanceof ModelOutputError ? { attempts: cause.attempts, issues: cause.issues } : undefined,
+        }))
         if (controller.signal.aborted && !(cause instanceof GenerationError)) {
           setStage('canceled')
         } else {
@@ -250,6 +265,7 @@ export function useRoadmaps() {
         roadmap: change(stored.roadmap),
       }), fallback)
       show(saved)
+      setGeneration((current) => current.latestId === id && current.saved === false ? { ...current, saved: true } : current)
     })
   }
 
@@ -269,6 +285,7 @@ export function useRoadmaps() {
   return {
     topic, setTopic, generationTopic, stage: stage === 'complete' && !latestId ? 'idle' as const : stage, failure, loaded, readError, unsaved, latestId,
     entries: [...entries].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    isProvisional: (id: string) => newUnsaved.current.has(id),
     generation, hasKey: Boolean(apiKey), setKey, start, toggle, edit, remove, importEntries, revise,
     cancel: () => active.current?.abort(),
   }

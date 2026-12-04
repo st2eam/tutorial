@@ -46,6 +46,14 @@ const stagesWith = <T extends z.ZodType>(level: T) => z.array(z.strictObject({
 
 export const RoadmapDraftSchema = z.strictObject({ ...roadmapFields, stages: stagesWith(RoadmapDraftLevelSchema) })
 
+export const roadmapEditRules = {
+  route: roadmapFields,
+  stageTitle: stageFields.title,
+  level: { title: levelFields.title, outcome: levelFields.outcome, ...practiceFields },
+  moduleTitle: RoadmapModuleContentSchema.shape.title,
+  topic: topic.shape,
+}
+
 export function trustedWebUrl(value: string): string | null {
   try {
     const url = new URL(value)
@@ -70,24 +78,34 @@ export const RoadmapSchema = z.strictObject({
   const sourceIds = new Set(sources.map(({ id }) => id))
   const stageIds = new Set<string>()
   const seen = new Map<string, boolean>()
-  const issue = (message: string) => ctx.addIssue({ code: 'custom', message })
-  if (sourceIds.size !== sources.length) issue('Duplicate source ID')
-  if (stages.reduce((count, stage) => count + stage.levels.length, 0) > MAX_LEVELS) issue('Too many levels')
-  for (const stage of stages) {
-    if (stageIds.has(stage.id)) issue('Duplicate stage ID')
+  const issue = (path: (string | number)[], message: string) => ctx.addIssue({ code: 'custom', path, message })
+  if (sourceIds.size !== sources.length) issue(['sources'], '来源 ID 有重复。')
+  if (stages.reduce((count, stage) => count + stage.levels.length, 0) > MAX_LEVELS) {
+    issue(['stages'], `整条路线最多允许 ${MAX_LEVELS} 个等级。`)
+  }
+  for (const [stageIndex, stage] of stages.entries()) {
+    const stagePath = ['stages', stageIndex]
+    if (stageIds.has(stage.id)) issue([...stagePath, 'id'], '阶段 ID 与前面的阶段重复。')
     stageIds.add(stage.id)
-    if (stage.levels.every(({ optional }) => optional)) issue('A stage needs a core level')
-    for (const level of stage.levels) {
-      if (seen.has(level.id)) issue('Duplicate level ID')
-      if (new Set(level.modules.map(({ id }) => id)).size !== level.modules.length) issue('Duplicate module ID')
-      if (new Set(level.prerequisites).size !== level.prerequisites.length) issue('Duplicate prerequisite')
-      for (const requirement of level.prerequisites) {
-        if (!seen.has(requirement) || requirement === level.id) issue('Prerequisites must appear before the level')
-        if (!level.optional && seen.get(requirement) === true) issue('A core level cannot require an optional level')
+    if (stage.levels.every(({ optional }) => optional)) issue([...stagePath, 'levels'], '每个阶段至少需要一个必修等级。')
+    for (const [levelIndex, level] of stage.levels.entries()) {
+      const levelPath = [...stagePath, 'levels', levelIndex]
+      if (seen.has(level.id)) issue([...levelPath, 'id'], '等级 ID 与前面的等级重复。')
+      if (new Set(level.modules.map(({ id }) => id)).size !== level.modules.length) issue([...levelPath, 'modules'], '同一等级内的模块 ID 不能重复。')
+      if (new Set(level.prerequisites).size !== level.prerequisites.length) issue([...levelPath, 'prerequisites'], '先修等级不能重复。')
+      for (const [index, requirement] of level.prerequisites.entries()) {
+        const path = [...levelPath, 'prerequisites', index]
+        if (!seen.has(requirement) || requirement === level.id) issue(path, '先修必须引用路线中已经出现的、不同于当前等级的等级 ID。')
+        else if (!level.optional && seen.get(requirement) === true) issue(path, '必修等级不能依赖选修等级。')
       }
       seen.set(level.id, level.optional)
-      const references = level.resources.map(({ sourceId }) => sourceId)
-      if (new Set(references).size !== references.length || references.some((ref) => !sourceIds.has(ref))) issue('Invalid source reference')
+      const usedSources = new Set<string>()
+      for (const [index, { sourceId }] of level.resources.entries()) {
+        const path = [...levelPath, 'resources', index, 'sourceId']
+        if (!sourceIds.has(sourceId)) issue(path, '资料来源 ID 必须来自本次检索结果。')
+        else if (usedSources.has(sourceId)) issue(path, '同一等级不能重复引用同一个来源。')
+        usedSources.add(sourceId)
+      }
     }
   }
 })
@@ -135,15 +153,19 @@ const legacySavedRoadmap = z.strictObject({ ...savedFields, roadmap: legacyRoadm
 
 export const StoredRoadmapSchema = z.union([SavedRoadmapSchema, legacySavedRoadmap])
 
-export function assembleRoadmap(candidate: unknown, evidence: RoadmapSource[]): Roadmap | undefined {
+export function validateRoadmapCandidate(candidate: unknown, evidence: RoadmapSource[]) {
   const draft = RoadmapDraftSchema.safeParse(candidate)
-  if (!draft.success) return undefined
+  if (!draft.success) return draft
   const cited = new Set(draft.data.stages.flatMap(({ levels }) => levels.flatMap(({ resources }) => resources.map(({ sourceId }) => sourceId))))
-  const result = RoadmapSchema.safeParse({
+  return RoadmapSchema.safeParse({
     ...draft.data,
     version: ROADMAP_VERSION,
     sources: evidence.filter(({ id }) => cited.has(id)).map(({ id, title, url }) => ({ id, title, url })),
   })
+}
+
+export function assembleRoadmap(candidate: unknown, evidence: RoadmapSource[]): Roadmap | undefined {
+  const result = validateRoadmapCandidate(candidate, evidence)
   return result.success ? result.data : undefined
 }
 

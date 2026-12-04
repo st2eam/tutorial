@@ -1,6 +1,7 @@
 import { JSONParser } from '@streamparser/json'
 import { z } from 'zod'
 import { GenerationError, MAX_LEVELS, MAX_LEVELS_PER_STAGE, MAX_STAGES, RoadmapDraftLevelSchema, RoadmapDraftSchema, type RoadmapDraftLevel } from './schema'
+import { ModelOutputError } from './roadmapDiagnostics'
 
 const FRAME_LIMIT = 256_000
 const ANSWER_LIMIT = 128_000
@@ -162,8 +163,11 @@ export async function readDeepSeekResult(body: ReadableStream<Uint8Array>, signa
   for await (const data of sse(body, signal)) {
     if (data.trim() === '[DONE]') {
       if (!stopped) throw new GenerationError('unavailable')
+      if (!answer.trim()) throw new ModelOutputError([{ path: [], message: '模型没有输出路线。请返回完整的 JSON 对象。' }])
       let result: unknown
-      try { result = JSON.parse(answer) } catch { throw new GenerationError('invalid_result') }
+      try { result = JSON.parse(answer) } catch {
+        throw new ModelOutputError([{ path: [], message: '输出不是合法 JSON。请返回一个完整的 JSON 对象，不带 Markdown 或额外文字。' }])
+      }
       if (refusal.safeParse(result).success) throw new GenerationError('refusal')
       return result
     }
@@ -177,6 +181,7 @@ export async function readDeepSeekResult(body: ReadableStream<Uint8Array>, signa
     const { delta: { content, reasoning_content: reasoning }, finish_reason: finish } = choice
     if (finish === 'content_filter') throw new GenerationError('refusal')
     if (finish === 'aborted' || finish === 'insufficient_system_resource') throw new GenerationError('unavailable')
+    if (finish === 'length') throw new ModelOutputError([{ path: [], message: '模型输出达到长度上限，路线没有写完。请缩短正文或减少非必要的等级，在限制内返回完整 JSON。' }])
     if (finish !== null && finish !== 'stop') throw new GenerationError('invalid_result')
     if (reasoning?.trim() && phase === undefined) {
       phase = 'thinking'
@@ -189,7 +194,7 @@ export async function readDeepSeekResult(body: ReadableStream<Uint8Array>, signa
     }
     if (content) {
       answer += content
-      if (answer.length > ANSWER_LIMIT) throw new GenerationError('invalid_result')
+      if (answer.length > ANSWER_LIMIT) throw new ModelOutputError([{ path: [], message: '路线文字超出可接收的长度。请缩短各字段，返回完整而精简的 JSON。' }])
       onContent?.(content)
     }
     stopped = finish === 'stop'

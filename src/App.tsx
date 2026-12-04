@@ -17,6 +17,9 @@ import { findInteractiveCourse, INTERACTIVE_COURSES } from './data/interactive-c
 import { COURSES_VISIBLE } from './courseVisibility'
 import { DeepSeekSettings } from './roadmap/DeepSeekSettings'
 import { RoadmapGeneration, RoadmapHome, SavedRoadmapPage } from './roadmap/RoadmapPages'
+import { RoadmapDraftRecovery, RoadmapEditorPage } from './roadmap/RoadmapEditor'
+import { emptyEditDraft } from './roadmap/roadmapEditDraft'
+import { useRoadmapDraftStore } from './roadmap/useRoadmapEditDraft'
 import type { EditRoadmap, ReviseModule } from './roadmap/RoadmapRevision'
 import type { SavedRoadmap } from './roadmap/schema'
 import { RoadmapOverview } from './roadmap/ExampleRoadmapPage'
@@ -207,11 +210,14 @@ function App() {
   const [selectedWorkshopId, setSelectedWorkshopId] = useState<string | null>(() => initialRoute.page === 'workshop' ? initialRoute.id ?? null : null)
   const [selectedRoadmapId, setSelectedRoadmapId] = useState(initialRoute.page === 'roadmap' ? initialRoute.id : undefined)
   const [selectedRoadmapLevel, setSelectedRoadmapLevel] = useState(initialRoute.levelId)
+  const [editingRoadmap, setEditingRoadmap] = useState(initialRoute.roadmapEdit === true)
   const [exampleLevel, setExampleLevel] = useState(initialRoute.page === 'example-level' ? Number(initialRoute.id) : 0)
   const roadmaps = useRoadmaps()
+  const roadmapDrafts = useRoadmapDraftStore()
   const latestRoadmap = roadmaps.entries.find(({ id }) => id === roadmaps.latestId)
   const selectedRoadmap = roadmaps.entries.find(({ id }) => id === selectedRoadmapId)
-  const roadmapView = selectedRoadmapLevel === undefined ? selectedRoadmapId : `${selectedRoadmapId}/level/${selectedRoadmapLevel}`
+  const roadmapView = editingRoadmap ? `${selectedRoadmapId}/edit/${selectedRoadmapLevel ?? ''}`
+    : selectedRoadmapLevel === undefined ? selectedRoadmapId : `${selectedRoadmapId}/level/${selectedRoadmapLevel}`
   const view = `${page}:${page === 'example-level' ? exampleLevel : page === 'settings' ? settingsSource ?? '' : roadmapView ?? ''}`
   const previousView = useRef(view)
   const main = useRef<HTMLElement>(null)
@@ -240,6 +246,7 @@ function App() {
       if (route.page === 'workshop') setSelectedWorkshopId(route.id ?? null)
       setSelectedRoadmapId(route.page === 'roadmap' ? route.id : undefined)
       setSelectedRoadmapLevel(route.levelId)
+      setEditingRoadmap(route.roadmapEdit === true)
       if (route.page === 'example-level') setExampleLevel(Number(route.id))
     }
     if (readRoute().hiddenCourse) sync()
@@ -414,6 +421,7 @@ function App() {
 
   async function removeRoadmap(id: string) {
     const removed = await roadmaps.remove(id)
+    if (removed) roadmapDrafts.update(id, () => emptyEditDraft)
     const route = readRoute()
     if (removed && route.page === 'roadmap' && route.id === id) {
       window.location.replace('#/')
@@ -429,7 +437,7 @@ function App() {
       return saved
     }
     const onRevise: ReviseModule = (input, signal, onPhase) => roadmaps.revise(entry, input, signal, onPhase)
-    return { onEdit, onRevise, onDelete: () => removeRoadmap(entry.id) }
+    return { onEdit, onRevise }
   }
 
   return <div className="app-shell">
@@ -449,13 +457,20 @@ function App() {
         {page === 'home' && <RoadmapHome topic={roadmaps.topic} onTopic={roadmaps.setTopic} onStart={() => startGeneration(roadmaps.topic)} hasKey={roadmaps.hasKey} online={online} busy={generationBusy} entries={roadmaps.entries} readError={roadmaps.readError} hasStarted={hasStarted} onImport={roadmaps.importEntries} />}
         {page === 'example' && <RoadmapOverview roadmap={featuredRoadmap} links={exampleLinks} />}
         {(page === 'example-level-0' || page === 'example-level') && <RoadmapLevelPage key={view} roadmap={featuredRoadmap} links={exampleLinks} levelId={`level-${page === 'example-level-0' ? 0 : exampleLevel}`} label="拾艺原创路线" online={online} />}
-        {page === 'generate' && <RoadmapGeneration topic={roadmaps.generationTopic} stage={roadmaps.stage} generation={roadmaps.generation} failure={roadmaps.failure} hasKey={roadmaps.hasKey} online={online} result={latestRoadmap && { entry: latestRoadmap, ...roadmapEdits(latestRoadmap) }} retry={() => startGeneration(roadmaps.generationTopic)} cancel={roadmaps.cancel} />}
-        {page === 'roadmap' && (selectedRoadmap ? <SavedRoadmapPage key={view} entry={selectedRoadmap} levelId={selectedRoadmapLevel} online={online} hasKey={roadmaps.hasKey}
-          unsaved={roadmaps.unsaved.includes(selectedRoadmap.id)} onToggle={(id) => roadmaps.toggle(selectedRoadmap, id)}
-          {...roadmapEdits(selectedRoadmap)} />
+        {page === 'generate' && <RoadmapGeneration topic={roadmaps.generationTopic} stage={roadmaps.stage} generation={roadmaps.generation} failure={roadmaps.failure} hasKey={roadmaps.hasKey} online={online} result={latestRoadmap} retry={() => startGeneration(roadmaps.generationTopic)} cancel={roadmaps.cancel} />}
+        {page === 'roadmap' && (selectedRoadmap ? (editingRoadmap
+          ? <RoadmapEditorPage key={view} entry={selectedRoadmap} initialLevel={selectedRoadmapLevel} hasKey={roadmaps.hasKey} online={online}
+            store={roadmapDrafts} provisional={roadmaps.isProvisional(selectedRoadmap.id)} {...roadmapEdits(selectedRoadmap)} />
+          : <SavedRoadmapPage key={view} entry={selectedRoadmap} levelId={selectedRoadmapLevel} online={online}
+            unsaved={roadmaps.unsaved.includes(selectedRoadmap.id)} onToggle={(id) => roadmaps.toggle(selectedRoadmap, id)}
+            onDelete={() => removeRoadmap(selectedRoadmap.id)} />)
           : <section className="generation-page">
             <ButtonLink className="route-back" href="#/"><ArrowLeft size={16} aria-hidden="true" /> 返回首页</ButtonLink>
             <h1 className="roadmap-heading" id="page-heading">{!roadmaps.loaded ? '正在读取路线' : roadmaps.readError ? '无法读取路线' : '此浏览器中没有这条路线'}</h1>
+            {editingRoadmap && selectedRoadmapId && roadmaps.loaded && !roadmaps.readError && <RoadmapDraftRecovery key={selectedRoadmapId}
+              id={selectedRoadmapId} store={roadmapDrafts} onRecover={async (entry) => {
+                try { return (await roadmaps.importEntries([entry])).added === 1 } catch { return false }
+              }} />}
           </section>)}
 
         {page === 'today' && activeSong && activeSongProgress && task && <><TodayPage song={activeSong} item={activeSongProgress} task={task} onContinue={() => activeSongProgress.completedTaskIds.length >= activeSong.tasks.length ? setRoute('song', activeSong.id) : setPage('practice')} onSongs={() => setPage('skills')} /><InProgressList progress={progress} activeCourseId={activeSong.id} onSong={onSongCard} onGuided={onGuidedCourse} /></>}
@@ -492,7 +507,7 @@ function App() {
   </div>
 }
 
-function readRoute(): { page: Page; id?: string; levelId?: string; lessonStage?: number; bar?: number; visit?: number; hiddenCourse?: true; settingsSource?: SettingsSource } {
+function readRoute(): { page: Page; id?: string; levelId?: string; roadmapEdit?: true; lessonStage?: number; bar?: number; visit?: number; hiddenCourse?: true; settingsSource?: SettingsSource } {
   const [routePath, rawQuery = ''] = window.location.hash.replace(/^#\/?/, '').split('?')
   const [rawPage, rawId, rawStage, rawLevel, ...trailing] = routePath.split('/')
   const page = (PAGES as readonly string[]).includes(rawPage) ? rawPage as Page : 'home'
@@ -505,6 +520,9 @@ function readRoute(): { page: Page; id?: string; levelId?: string; lessonStage?:
   }
   let id: string | undefined
   try { id = rawId ? decodeURIComponent(rawId) : undefined } catch { return { page: 'home' } }
+  if (page === 'roadmap' && rawStage === 'edit' && rawLevel === undefined) {
+    return { page, id, roadmapEdit: true, levelId: query.get('level') ?? undefined }
+  }
   if (page === 'roadmap' && rawStage === 'level') {
     let levelId = ''
     try { if (rawLevel && !trailing.length) levelId = decodeURIComponent(rawLevel) } catch { /* An invalid level uses the not-found view. */ }

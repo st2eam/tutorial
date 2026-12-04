@@ -131,7 +131,15 @@ describe('browser DeepSeek generation', () => {
     const invalid = structuredClone(draft)
     invalid.stages[0].levels[0].modules[0].topics = []
     const onUpdate = vi.fn()
-    await expect(requestRoadmap('test', '前端', signal(), onUpdate, intercept(Response.json({ results }), sse(completion(invalid))))).rejects.toMatchObject({ code: 'invalid_result' })
+    const request = intercept(Response.json({ results }), ...Array.from({ length: 3 }, () => sse(completion(invalid))))
+    await expect(requestRoadmap('test', '前端', signal(), onUpdate, request)).rejects.toMatchObject({
+      code: 'invalid_result', attempts: 3,
+      issues: [{ path: ['stages', 0, 'levels', 0, 'modules', 0, 'topics'], message: '至少需要 1 项。' }],
+    })
+    expect(request).toHaveBeenCalledTimes(4)
+    expect(onUpdate.mock.calls.map(([update]) => update).filter(({ type }) => type === 'retry')).toEqual([
+      { type: 'retry', retry: 1, maxRetries: 2 }, { type: 'retry', retry: 2, maxRetries: 2 },
+    ])
     expect(onUpdate).not.toHaveBeenCalledWith({
       type: 'preview', preview: expect.objectContaining({ kind: 'level', stage: 0, level: 0, complete: true }),
     })
@@ -176,21 +184,75 @@ describe('browser DeepSeek generation', () => {
     ['malformed SSE', 'data: nonsense\n\n', 'invalid_result'],
     ['missing terminator', frame({}, 'stop'), 'unavailable'],
     ['missing finish reason', frame({ content: '{}' }) + end, 'unavailable'],
-    ['empty answer', frame({ content: ' ' }) + frame({}, 'stop') + end, 'invalid_result'],
-    ['truncation', frame({ content: '{"ti' }) + frame({}, 'length') + end, 'invalid_result'],
     ['filtering', frame({ content: '{"title":"Draft"' }) + frame({}, 'content_filter') + end, 'refusal'],
     ['refusal', frame({ content: '{"refusal":true}' }) + frame({}, 'stop') + end, 'refusal'],
     ['interruption', frame({}, 'insufficient_system_resource') + end, 'unavailable'],
-  ])('rejects %s without a complete route', async (_label, data, code) => {
-    await expect(requestRoadmap('test', '前端', signal(), vi.fn(), intercept(Response.json({ results }), sse(data)))).rejects.toMatchObject({ code })
+  ])('rejects %s without re-calling the model', async (_label, data, code) => {
+    const request = intercept(Response.json({ results }), sse(data))
+    const onUpdate = vi.fn()
+    await expect(requestRoadmap('test', '前端', signal(), onUpdate, request)).rejects.toMatchObject({ code })
+    expect(request).toHaveBeenCalledTimes(2)
+    expect(onUpdate).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'retry' }))
   })
 
-  it.each(['prerequisite', 'source'])('validates %s references against the complete answer and search result', async (kind) => {
+  it.each([
+    ['empty answer', frame({ content: ' ' }) + frame({}, 'stop') + end, '没有输出'],
+    ['invalid JSON', frame({ content: 'NOT-JSON-MODEL-BODY' }) + frame({}, 'stop') + end, '不是合法 JSON'],
+    ['truncation', frame({ content: '{"ti' }) + frame({}, 'length') + end, '达到长度上限'],
+  ])('repairs %s with a diagnostic but not the failed output', async (_label, data, diagnostic) => {
+    const request = intercept(Response.json({ results }), sse(data), sse(completion()))
+    await expect(requestRoadmap('test', '前端', signal(), vi.fn(), request)).resolves.toEqual(exampleRoadmap)
+    const [, initial, retry] = request.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))
+    expect(JSON.parse(retry.messages[1].content)).toEqual({
+      ...JSON.parse(initial.messages[1].content), repair: { previousAttempt: 1, issues: [{ path: [], message: expect.stringContaining(diagnostic) }] },
+    })
+    expect(retry.messages).toHaveLength(2)
+    expect(JSON.stringify(retry)).not.toContain('NOT-JSON-MODEL-BODY')
+  })
+
+  it.each(['prerequisite', 'source'])('identifies the bad %s reference, keeps the search, and accepts the fixed roadmap', async (kind) => {
     const invalid = structuredClone(draft)
     const node = invalid.stages[0].levels[0]
-    if (kind === 'prerequisite') node.prerequisites = ['missing']
-    else node.resources[0].sourceId = 'not-searched'
-    await expect(requestRoadmap('test', '前端', signal(), vi.fn(), intercept(Response.json({ results }), sse(completion(invalid))))).rejects.toMatchObject({ code: 'invalid_result' })
+    const path = ['stages', 0, 'levels', 0, ...(kind === 'prerequisite' ? ['prerequisites', 0] : ['resources', 0, 'sourceId'])]
+    if (kind === 'prerequisite') node.prerequisites = ['model-only-value']
+    else node.resources[0].sourceId = 'model-only-value'
+    const request = intercept(Response.json({ results }), sse(frame({ reasoning_content: 'PRIVATE-THOUGHT' }) + completion(invalid)), sse(completion()))
+    const onUpdate = vi.fn()
+    await expect(requestRoadmap('test', '前端', signal(), onUpdate, request)).resolves.toEqual(exampleRoadmap)
+    expect(request.mock.calls.map(([url]) => url)).toEqual([
+      'https://api.deepseek.com/v1/tools/search', 'https://api.deepseek.com/chat/completions', 'https://api.deepseek.com/chat/completions',
+    ])
+    const [, initial, retry] = request.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))
+    expect(JSON.parse(retry.messages[1].content)).toEqual({
+      ...JSON.parse(initial.messages[1].content),
+      repair: { previousAttempt: 1, issues: [{ path, message: expect.stringContaining(kind === 'prerequisite' ? '先修' : '本次检索') }] },
+    })
+    expect(JSON.stringify(retry)).not.toMatch(/PRIVATE-THOUGHT|model-only-value/)
+    const updates = onUpdate.mock.calls.map(([update]) => update)
+    const retryIndex = updates.findIndex(({ type }) => type === 'retry')
+    expect(updates[retryIndex]).toEqual({ type: 'retry', retry: 1, maxRetries: 2 })
+    expect(updates.slice(retryIndex + 1)).toContainEqual({ type: 'preview', preview: { kind: 'title', text: draft.title } })
+  })
+
+  it('stops correction if the next model response refuses or returns a billing error', async () => {
+    for (const [response, code] of [
+      [sse(frame({ content: '{"refusal":true}' }) + frame({}, 'stop') + end), 'refusal'],
+      [new Response('sensitive response body', { status: 402 }), 'balance'],
+    ] as const) {
+      const request = intercept(Response.json({ results }), sse(frame({ content: '{}' }) + frame({}, 'stop') + end), response)
+      await expect(requestRoadmap('test', '前端', signal(), vi.fn(), request)).rejects.toMatchObject({ code, message: code })
+      expect(request).toHaveBeenCalledTimes(3)
+    }
+  })
+
+  it('allows canceling before the repair request is sent', async () => {
+    const controller = new AbortController()
+    const request = intercept(Response.json({ results }), sse(frame({ content: '{}' }) + frame({}, 'stop') + end))
+    const promise = requestRoadmap('test', '前端', controller.signal, (update) => {
+      if (update.type === 'retry') controller.abort()
+    }, request)
+    await expect(promise).rejects.toMatchObject({ name: 'AbortError' })
+    expect(request).toHaveBeenCalledTimes(2)
   })
 
   it.each(['cancel', 'timeout'])('releases the stream on %s after a draft has appeared', async (kind) => {

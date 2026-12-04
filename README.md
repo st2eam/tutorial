@@ -42,7 +42,7 @@ npm run preview          # http://127.0.0.1:4173
 
 ## 实现说明
 
-生成时，浏览器整理学习目标中的空白字符，取前 128 个 Unicode 字符查询 DeepSeek Search，再把完整目标和筛选后的资料交给 `deepseek-flash`。路线生成和模块修正共用改编自 Humanizer-zh 的文案校对规则。模型响应经过数据校验后才可保存。 [路线 SKILL](.agents/skills/learning-roadmap/SKILL.md) · [提示词实现](src/roadmap/generationPrompt.ts) · [Humanizer-zh](https://github.com/op7418/Humanizer-zh)
+生成时，浏览器整理学习目标中的空白字符，取前 128 个 Unicode 字符查询 DeepSeek Search，再把完整目标和筛选后的资料交给 `deepseek-flash`。路线生成和模块修正共用改编自 Humanizer-zh 的文案校对规则。模型响应经过数据校验后才可保存。如果模型输出不合法，应用会复用同一批检索资料，把具体校验问题交给模型并自动修正最多两次；仍不通过时显示最后一次校验的问题位置和原因。自动修正会发起额外模型请求，不会重复搜索。 [路线 SKILL](.agents/skills/learning-roadmap/SKILL.md) · [提示词实现](src/roadmap/generationPrompt.ts) · [Humanizer-zh](https://github.com/op7418/Humanizer-zh)
 
 界面复用 beUI 的按钮、卡片、通知和表单组件。编辑与确认窗口使用原生 `dialog`，路线折叠和进度使用原生 `details` 与 `progress`。 [beUI 源码说明](src/beui/README.md) · [界面设计说明](DESIGN.md)
 
