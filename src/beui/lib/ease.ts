@@ -46,6 +46,22 @@ export const SPRING_LAYOUT = {
   mass: 0.6,
 } as const;
 
+/** Indicator spring from beUI Tabs. */
+export const SPRING_TABS = {
+  type: "spring",
+  stiffness: 245,
+  damping: 36,
+  mass: 1.2,
+} as const;
+
+/** Thumb translation from beUI Switch. */
+export const SPRING_SWITCH = {
+  type: "spring",
+  stiffness: 800,
+  damping: 80,
+  mass: 4,
+} as const;
+
 /** Cursor-follow physics for decorative mouse tracking (magnetic, tilt, dock). */
 export const SPRING_MOUSE = {
   stiffness: 200,

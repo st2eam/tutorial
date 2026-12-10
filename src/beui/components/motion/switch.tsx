@@ -2,6 +2,8 @@
 // beui.dev/components/motion/switch
 
 import { useId } from "react";
+import { motion, useReducedMotion } from "motion/react";
+import { SPRING_SWITCH } from "../../lib/ease";
 import { useSound } from "../../lib/sound";
 import { toggleOffSound, toggleOnSound } from "../../lib/sounds/toggle";
 import { cn } from "../../lib/utils";
@@ -33,6 +35,7 @@ export function Switch({
   className,
 }: SwitchProps) {
   const id = useId();
+  const reduceMotion = useReducedMotion();
   const playOn = useSound(toggleOnSound, { enabled: sound });
   const playOff = useSound(toggleOffSound, { enabled: sound });
   return (
@@ -60,7 +63,9 @@ export function Switch({
           checked ? "bg-primary" : "bg-muted-foreground",
         )}
       >
-        <span data-slot="switch-thumb" aria-hidden="true" className="pointer-events-none block h-5 w-5 rounded-full bg-background shadow-md" />
+        <motion.span data-slot="switch-thumb" aria-hidden="true" initial={false}
+          animate={{ x: checked ? 20 : 0 }} transition={reduceMotion ? { duration: 0 } : SPRING_SWITCH}
+          className="pointer-events-none block h-5 w-5 rounded-full bg-background shadow-md" />
       </button>
       {label && (
         <label htmlFor={id} data-slot="switch-label" className={cn("text-sm text-foreground", !disabled && "cursor-pointer")}>

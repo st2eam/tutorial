@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { motion, useReducedMotion } from 'motion/react'
 import { Button, ButtonLink } from './beui/Button'
+import { SPRING_TABS } from './beui/lib/ease'
 import { Notice } from './beui/Notice'
 import { observeTouchFeedback } from './beui/touchFeedback'
 import {
@@ -546,13 +548,19 @@ function pageTitle(page: Page, active?: Song, selected?: Song, guided?: GuidedCo
 
 function Navigation({ page }: { page: Page }) {
   const items = [...(COURSES_VISIBLE ? NAV_ITEMS : ROADMAP_NAV), SETTINGS_NAV]
+  const reduceMotion = useReducedMotion()
   return <nav className="site-nav" aria-label="主导航">
     {items.map(({ id, label, Icon }) => {
       const active = page === id || (id === 'today' && page === 'practice') || (id === 'skills' && COURSE_PAGES.includes(page))
-      return <ButtonLink variant="ghost" className="site-nav-link" href={id === 'home' ? '#/' : `#/${id}`} key={id} aria-current={active ? 'page' : undefined}><Icon size={18} strokeWidth={1.7} aria-hidden="true" /><span>{label}</span></ButtonLink>
+      return <ButtonLink variant="ghost" className="site-nav-link" href={id === 'home' ? '#/' : `#/${id}`} key={id} aria-current={active ? 'page' : undefined}>
+        {active && (reduceMotion
+          ? <span className="site-nav-indicator" aria-hidden="true" />
+          : <motion.span className="site-nav-indicator" aria-hidden="true" layoutId="main-nav-indicator" transition={SPRING_TABS} />)}
+        <Icon size={16} strokeWidth={1.7} aria-hidden="true" /><span>{label}</span>
+      </ButtonLink>
     })}
     <ButtonLink variant="ghost" className="site-nav-link" href={REPOSITORY_URL} target="_blank" rel="noopener noreferrer" aria-label="GitHub 仓库（在新标签页打开）">
-      <Github size={18} strokeWidth={1.7} aria-hidden="true" />
+      <Github size={16} strokeWidth={1.7} aria-hidden="true" />
       <span>GitHub</span>
     </ButtonLink>
   </nav>

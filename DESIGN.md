@@ -2,14 +2,15 @@
 name: 拾艺
 description: 用紧凑的学习入口和可操作的路径呈现课程与练习。
 colors:
-  paper: "#f7f4f0"
-  surface: "#fffdfa"
-  ink: "#282029"
-  muted: "#645864"
+  paper: "#fcfcfc"
+  surface: "#ffffff"
+  surface-2: "#f5f5f5"
+  ink: "#171717"
+  muted: "#565458"
   primary: "#603e59"
   primary-dark: "#492f45"
   primary-soft: "#f1e8ef"
-  line: "#d9cdd5"
+  line: "#e3e0e4"
   connector: "#90768a"
   control-border: "#90768a"
   focus: "#75466c"
@@ -30,7 +31,9 @@ rounded:
   control: "8px"
   progress: "9px"
   course-link: "12px"
-  panel: "14px"
+  panel: "16px"
+  feature: "24px"
+  pill: "9999px"
 spacing:
   phone-gutter: "16px"
   desktop-gutter: "32px"
@@ -38,7 +41,7 @@ components:
   button-primary:
     backgroundColor: "{colors.primary}"
     textColor: "#fffdf8"
-    rounded: "{rounded.control}"
+    rounded: "{rounded.pill}"
     height: "44px"
 ---
 
@@ -46,11 +49,11 @@ components:
 
 ## Overview
 
-保留拾艺原有标识、衬线标题和梅紫色系。新的页顶导航以同一条阅读轴串联学习路线和原有课程；内容靠位置、字号、留白和边线区分，不为每层信息加标签。
+拾艺使用梅紫主操作色、衬线中文标题和中性表面。页顶导航用共享胶囊指示当前位置。组件参数与来源见 [BeUI 设计与动效规范](docs/beui-design-motion.md)。
 
 ## Colors
 
-暖纸色为背景，较亮的表面放输入、节点和面板。主题变量集中在 `src/theme-colors.css`，beUI 通过 `src/beui/theme.css` 读取同一套配色。
+页面用 `#fcfcfc`，输入和面板用 `#ffffff`，分组用 `#f5f5f5`。主题变量集中在 `src/theme-colors.css`，beUI 通过 `src/beui/theme.css` 读取同一套配色。
 
 | 场景 | 使用规则 |
 | --- | --- |
@@ -59,7 +62,7 @@ components:
 | 边框和焦点 | `line` / `line-soft` 用于装饰分隔，`line-control` 用于依赖轮廓识别的输入；键盘焦点统一为 `focus`，强制配色沿用系统色。 |
 | 状态提示 | 信息使用品牌色；成功、警告、错误各自使用深色前景和浅色背景，并沿用图标与文字。 |
 | 路线阶段 | 七组分类色只用于阶段识别和对应标记，阶段文字和编号继续提供非颜色线索。示例和生成路线使用同一套色值。 |
-| 品牌标识和浏览器外壳 | 保留原有标识图稿；页面 meta 与 PWA manifest 使用与主题相同的梅紫和暖纸色。 |
+| 品牌标识和浏览器外壳 | 页面 meta 与 PWA manifest 使用 `#603e59` 作为主题色，PWA 启动底色使用 `#fcfcfc`。 |
 
 普通文字、占位和按钮标签按 4.5:1 核验，关键控件边界和焦点按 3:1 核验。装饰边线和禁用控件不作为识别状态的唯一线索。
 
@@ -69,11 +72,11 @@ components:
 
 ## Layout
 
-路线页面最大宽度 1200px，课程页面 1060px，首页输入和内容靠同一阅读轴。宽屏左侧显示按阶段分组的依赖图，右侧展开当前节点；低于 850px 在对应节点下就地展开，避免横向拖动。手机侧边距 16px，桌面 32px。
+路线页外框最大 1184px，首页与生成工作区内容最大 896px，课程页外框最大 1060px。桌面侧边距 32px，视口宽度不超过 640px 时为 16px。示例路线在 900px 起将阶段标题放到左栏，窄屏放在相应卡片上方。
 
 ## Elevation & Depth
 
-新页面以 1px 边线和背景色区分层级，不用大范围投影把同一组内容拆成浮层。
+常态卡片用 1px 边线和 16px 圆角。输入壳的阴影为 `0 1px 2px rgb(23 23 23 / 0.06)`。确认框用 24px 圆角，遮罩带 `blur(12px)`。
 
 ## Components
 

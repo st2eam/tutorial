@@ -1,6 +1,19 @@
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities);
 
+:root {
+  --beui-radius-field: 12px;
+  --beui-radius-panel: 16px;
+  --beui-radius-feature: 24px;
+  --beui-radius-pill: 9999px;
+  --beui-gap-control: 8px;
+  --beui-gap-card: 12px;
+  --beui-gap-section: 32px;
+  --beui-target: 44px;
+  --beui-shadow-field: 0 1px 2px rgb(23 23 23 / 0.06);
+  --beui-shadow-overlay: 0 1px 0 rgb(255 255 255 / 0.7) inset, 0 24px 60px -24px rgb(23 23 23 / 0.35);
+}
+
 @theme inline {
   --color-background: var(--paper);
   --color-foreground: var(--ink);
@@ -9,7 +22,7 @@
   --color-primary-foreground: var(--on-primary);
   --color-card: var(--surface);
   --color-card-foreground: var(--ink);
-  --color-muted: var(--primary-soft);
+  --color-muted: var(--surface-2);
   --color-muted-foreground: var(--muted);
   --color-border: var(--line);
   --color-border-strong: var(--primary);
@@ -57,7 +70,7 @@ button.beui-control--primary { border: 1px solid transparent; }
 .beui-field {
   padding: 9px 14px;
   border: 1px solid var(--line-control);
-  border-radius: 12px;
+  border-radius: var(--beui-radius-field);
   background: var(--surface);
 }
 
@@ -79,13 +92,14 @@ button.beui-control--primary { border: 1px solid transparent; }
   max-height: calc(100dvh - 32px);
   padding: 0;
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--beui-radius-feature);
   color: var(--ink);
   background: var(--surface);
+  box-shadow: var(--beui-shadow-overlay);
   overscroll-behavior: contain;
 }
-.beui-dialog::backdrop { background: color-mix(in srgb, var(--ink) 42%, transparent); }
-.beui-dialog-surface { display: block; padding: 22px clamp(16px, 4vw, 26px) 0; border: 0; background: var(--surface); }
+.beui-dialog::backdrop { background: rgb(23 23 23 / 0.42); backdrop-filter: blur(12px); }
+.beui-dialog-surface { display: block; padding: 24px clamp(16px, 4vw, 24px) 0; border: 0; background: var(--surface); }
 
 .beui-notice { border: 1px solid color-mix(in srgb, currentColor 22%, transparent); line-height: 1.55; overflow-wrap: anywhere; }
 .site-notices {

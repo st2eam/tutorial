@@ -1,12 +1,15 @@
 :root {
   --control-duration: 180ms;
   --control-ease: cubic-bezier(.16, 1, .3, 1);
+  --press-duration: 120ms;
+  --disclosure-duration: 200ms;
+  --dialog-duration: 220ms;
 }
 
 /* Native controls and beUI components share the same state transitions. */
 :where(
   a[href], button, summary, input:not([type="hidden"]), select, textarea,
-  [data-slot="input-field"], [data-slot="switch-thumb"], [data-slot="switch-label"],
+  [data-slot="input-field"], [data-slot="switch-label"],
   .topic-composer, .beui-field, .score-font-import, .example-level-card,
   .interactive-score-canvas, .score-player-notation
 ) {
@@ -15,8 +18,13 @@
   transition-timing-function: var(--control-ease);
 }
 
-.site-nav a::after {
-  transition: opacity var(--control-duration) var(--control-ease);
+:where([data-slot="button"], [data-slot="button-link"]) {
+  transition: background-color var(--control-duration) var(--control-ease),
+    border-color var(--control-duration) var(--control-ease),
+    color var(--control-duration) var(--control-ease),
+    box-shadow var(--control-duration) var(--control-ease),
+    filter var(--control-duration) var(--control-ease),
+    scale var(--press-duration) var(--control-ease);
 }
 
 @media (hover: hover) {
@@ -34,7 +42,7 @@
   :is(a[href], button, summary, select, input:not([type="hidden"]), textarea, .interactive-score-canvas, .score-player-notation):active,
   :is(.topic-composer, .beui-field, [data-slot="input-field"]):has(:is(textarea, input):active),
   .score-font-import:not(:has(input:disabled)):active,
-  [data-slot="switch"]:has(button:not(:disabled)) > [data-slot="switch-label"]:active,
+  [data-slot="switch"]:has([data-slot="switch-control"]:enabled) > [data-slot="switch-label"]:active,
   [data-control-pressed]
 ):not(:disabled, [aria-disabled="true"]) {
   filter: brightness(.88);
@@ -50,7 +58,8 @@
 }
 
 :where([data-slot="button"], [data-slot="button-link"]):is(:active, [data-control-pressed]):not(:disabled, [aria-disabled="true"]) {
-  scale: var(--press-scale, .985);
+  scale: var(--press-scale, .97);
+  transition: scale var(--press-duration) var(--control-ease);
 }
 
 button.button--primary[aria-pressed="true"] {
@@ -64,8 +73,7 @@ details[open] > summary { color: var(--primary-dark); }
   outline-offset: 3px;
 }
 
-[data-slot="switch-thumb"] { transform: translateX(var(--switch-offset, 0)); }
-[data-slot="switch-control"][aria-checked="true"] > [data-slot="switch-thumb"] { --switch-offset: 1.25rem; }
+[data-slot="switch-thumb"] { transition: scale var(--press-duration) var(--control-ease); }
 :where(
   [data-slot="switch-control"]:is(:active, [data-control-pressed]):not(:disabled),
   [data-slot="switch"]:has([data-slot="switch-label"]:is(:active, [data-control-pressed])) [data-slot="switch-control"]:not(:disabled)
@@ -76,8 +84,21 @@ details[open] > summary { color: var(--primary-dark); }
 .score-measure-hit:is(:active, [data-control-pressed]) { background-color: color-mix(in srgb, var(--primary) 23%, transparent); }
 
 @media (prefers-reduced-motion: no-preference) {
-  :where(dialog[open], .feedback-dialog, .chord-modal, .score-measure-menu) {
+  :where(.feedback-dialog, .chord-modal, .score-measure-menu) {
     animation: control-panel-in var(--control-duration) var(--control-ease);
+  }
+
+  .beui-dialog[open] { animation: beui-dialog-in var(--dialog-duration) var(--control-ease); }
+  .beui-dialog[open]::backdrop { animation: beui-backdrop-in var(--dialog-duration) var(--control-ease); }
+
+  @keyframes beui-dialog-in {
+    from { opacity: 0; transform: translateY(8px) scale(.98); }
+    to { opacity: 1; transform: none; }
+  }
+
+  @keyframes beui-backdrop-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
   }
 
   @keyframes control-panel-in {
@@ -87,7 +108,7 @@ details[open] > summary { color: var(--primary-dark); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :root { --control-duration: 0ms; }
+  :root { --control-duration: 0ms; --press-duration: 0ms; --disclosure-duration: 0ms; --dialog-duration: 0ms; }
   :where([data-slot="button"], [data-slot="button-link"]):is(:active, [data-control-pressed]):not(:disabled, [aria-disabled="true"]),
   [data-slot="switch-thumb"] {
     scale: none;
@@ -95,6 +116,7 @@ details[open] > summary { color: var(--primary-dark); }
 }
 
 @media (forced-colors: active) {
+  .site-nav-indicator { border-color: Highlight; }
   :where(:is(a[href], button, summary, input, select, textarea):active, [data-control-pressed]):not(:disabled, [aria-disabled="true"]) {
     filter: none;
     outline: 2px solid Highlight;
