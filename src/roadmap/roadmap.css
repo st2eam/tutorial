@@ -73,8 +73,8 @@ body { background-image: none; }
 .generation-workbench .roadmap-heading { margin-top: 12px; }
 .generation-topic { max-width: 65ch; margin: 10px 0 0; color: var(--muted); font-size: 1rem; line-height: 1.65; overflow-wrap: anywhere; white-space: pre-wrap; }
 .generation-process { display: block; gap: 0; margin-top: 24px; padding: 0; overflow: clip; border: 1px solid var(--line); border-radius: var(--beui-radius-panel); background: var(--surface); }
-.generation-track { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; }
-.generation-track li { display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: start; align-items: start; gap: 8px; padding: 13px clamp(10px, 2.5vw, 20px); color: var(--muted); font-size: .875rem; }
+.generation-track { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; }
+.generation-track li { display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: start; align-items: start; gap: 8px; padding: 13px 8px; color: var(--muted); font-size: .875rem; }
 .generation-track li + li { border-inline-start: 1px solid var(--line); }
 .generation-step-icon { display: grid; width: 23px; height: 23px; place-items: center; border: 1px solid var(--line-control); border-radius: 50%; color: var(--muted); }
 .generation-current-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
@@ -402,7 +402,7 @@ body { background-image: none; }
 .example-roadmap--embedded .example-level-extra { padding: 0 16px 12px; }
 
 @media (max-width: 520px) {
-  .generation-track li { grid-template-columns: minmax(0, 1fr); gap: 4px; padding-block: 10px; }
+
   .generation-result-header h2 { font-size: 1.6rem; }
 }
 @media (min-width: 980px) { .example-hero { grid-template-columns: minmax(0, 1.25fr) minmax(270px, .75fr); } }
@@ -473,3 +473,25 @@ body { background-image: none; }
 @media (min-width: 800px) { .level-zero-hero { grid-template-columns: minmax(0,1fr) 290px; } .level-zero-courses { grid-template-columns: repeat(3,minmax(0,1fr)); } }
 @media (max-width: 600px) { .level-zero-topics { padding-left: 20px; } .level-zero-module > summary { padding: 16px; gap: 12px; } .level-zero-hero h1 { font-size: 2rem; } }
 @media (prefers-reduced-motion: reduce) { .level-zero-chevron, .level-zero-topic > summary svg { transition: none; } }
+
+.generation-questions { margin-block: 24px; }
+.generation-questions > p, .generation-assumptions { margin: 14px 0; color: var(--muted); line-height: 1.7; overflow-wrap: anywhere; }
+.generation-questions fieldset { border: 0; min-width: 0; padding: 0; margin: 22px 0; }
+.generation-questions legend { font-weight: 650; padding: 0; overflow-wrap: anywhere; }
+.generation-questions fieldset div { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.generation-questions fieldset button { min-height: 44px; max-width: 100%; padding: 8px 14px; border-radius: 12px; border: 1px solid var(--line-control); color: var(--ink); background: var(--surface); white-space: normal; overflow-wrap: anywhere; }
+.generation-questions fieldset button[aria-pressed=true] { background: var(--primary-soft); border-color: var(--primary); color: var(--primary-dark); box-shadow: inset 0 0 0 1px var(--primary); }
+.generation-questions input { width: 100%; min-height: 44px; border: 1px solid var(--line-control); border-radius: 8px; padding: 8px 12px; background: var(--surface); color: var(--ink); font: inherit; }
+.generation-outline h3 { margin: 18px 0 4px; font-size: 1rem; }
+.generation-outline details { border-block-start: 1px solid var(--line); }
+.generation-outline summary { cursor: pointer; padding: 11px 0; }
+.generation-outline summary svg { display: inline; margin-inline-start: 6px; color: var(--success); }
+.generation-outline p, .generation-issues li { line-height: 1.7; margin-block: 6px 12px; }
+.generation-issues { padding-inline: 32px 16px; }
+@media (max-width: 920px) {
+  .generation-track { grid-template-columns: 1fr; }
+  .generation-track li { align-items: center; padding: 7px 14px; }
+  .generation-track li + li { border-inline-start: 0; }
+  .generation-step-content { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .generation-step-content p { margin: 0; }
+}

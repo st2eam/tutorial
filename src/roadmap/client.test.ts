@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { requestModuleRevision, requestRoadmap } from './client'
+import { requestModuleRevision } from './client'
+import { requestBaseline } from '../../scripts/roadmapBaseline'
 import { exampleRoadmap } from './fixtures'
 import { GenerationError } from './schema'
 
@@ -37,7 +38,7 @@ describe('browser DeepSeek generation', () => {
     const onUpdate = vi.fn()
     const resolved = vi.fn()
     const requestSignal = signal()
-    const result = requestRoadmap('sk-test', '学前端', requestSignal, onUpdate, fetchMock).then((value) => { resolved(); return value })
+    const result = requestBaseline('sk-test', '学前端', requestSignal, onUpdate, fetchMock).then((value) => { resolved(); return value })
     const answer = JSON.stringify(draft)
     const { title, outcome, exercise, success } = draft.stages[0].levels[0]
     const partialOutcome = outcome.slice(0, 6)
@@ -106,7 +107,7 @@ describe('browser DeepSeek generation', () => {
       else controller.enqueue(bytes.subarray(offset, ++offset))
     } })
     const onUpdate = vi.fn()
-    await expect(requestRoadmap('test', '前端', signal(), onUpdate, intercept(Response.json({ results }), sse(stream)))).resolves.toEqual(exampleRoadmap)
+    await expect(requestBaseline('test', '前端', signal(), onUpdate, intercept(Response.json({ results }), sse(stream)))).resolves.toEqual(exampleRoadmap)
     expect(onUpdate).toHaveBeenCalledWith({ type: 'preview', preview: { kind: 'goal', text: draft.goal } })
   })
 
@@ -118,7 +119,7 @@ describe('browser DeepSeek generation', () => {
     const offset = answer.indexOf('🎸') + 1
     const data = frame({ content: answer.slice(0, offset) }) + frame({ content: answer.slice(offset) }) + frame({}, 'stop') + end
     const onUpdate = vi.fn()
-    await requestRoadmap('test', '尤克里里', signal(), onUpdate, intercept(Response.json({ results }), sse(data)))
+    await requestBaseline('test', '尤克里里', signal(), onUpdate, intercept(Response.json({ results }), sse(data)))
     expect(onUpdate).toHaveBeenCalledWith({
       type: 'preview', preview: {
         kind: 'level', stage: 0, level: 0, complete: true,
@@ -132,7 +133,7 @@ describe('browser DeepSeek generation', () => {
     invalid.stages[0].levels[0].modules[0].topics = []
     const onUpdate = vi.fn()
     const request = intercept(Response.json({ results }), ...Array.from({ length: 3 }, () => sse(completion(invalid))))
-    await expect(requestRoadmap('test', '前端', signal(), onUpdate, request)).rejects.toMatchObject({
+    await expect(requestBaseline('test', '前端', signal(), onUpdate, request)).rejects.toMatchObject({
       code: 'invalid_result', attempts: 3,
       issues: [{ path: ['stages', 0, 'levels', 0, 'modules', 0, 'topics'], message: '至少需要 1 项。' }],
     })
@@ -148,13 +149,13 @@ describe('browser DeepSeek generation', () => {
   it('dispatches a final SSE frame delimited by lone carriage returns', async () => {
     const data = completion().replace(/\r\n/g, '\r')
     const request = intercept(Response.json({ results }), sse(data))
-    await expect(requestRoadmap('test', '前端', signal(), vi.fn(), request)).resolves.toEqual(exampleRoadmap)
+    await expect(requestBaseline('test', '前端', signal(), vi.fn(), request)).resolves.toEqual(exampleRoadmap)
   })
 
   it('deduplicates search results, validates their evidence and bounds Unicode queries', async () => {
     const fetchMock = intercept(Response.json({ results: [null, { ...results[0], url: 'http://127.0.0.1/a' }, ...results, results[0]] }), sse(completion()))
     const onUpdate = vi.fn()
-    await expect(requestRoadmap('test', '🎸'.repeat(130), signal(), onUpdate, fetchMock)).resolves.toEqual(exampleRoadmap)
+    await expect(requestBaseline('test', '🎸'.repeat(130), signal(), onUpdate, fetchMock)).resolves.toEqual(exampleRoadmap)
     expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({ query: '🎸'.repeat(128), count: 12, need_content: false })
     expect(onUpdate.mock.calls[1][0].search.sources).toHaveLength(2)
   })
@@ -162,21 +163,21 @@ describe('browser DeepSeek generation', () => {
   it.each([{}, { results: [] }, { results: [{ ...results[0], url: 'javascript:abc' }] }])('stops before compiling if search produced no usable sources (%j)', async (payload) => {
     const request = intercept(Response.json(payload))
     const onUpdate = vi.fn()
-    await expect(requestRoadmap('test', '前端', signal(), onUpdate, request)).rejects.toMatchObject({ code: 'search' })
+    await expect(requestBaseline('test', '前端', signal(), onUpdate, request)).rejects.toMatchObject({ code: 'search' })
     expect(request).toHaveBeenCalledOnce()
     expect(onUpdate.mock.calls.map(([update]) => update.type)).toEqual(['searching'])
   })
 
   it.each([[401, 'unconfigured'], [402, 'balance'], [429, 'rate_limit'], [503, 'unavailable']])('does not surface or retry API errors (%s)', async (status, code) => {
     const request = intercept(new Response('sensitive response body', { status }))
-    await expect(requestRoadmap('test', '前端', signal(), vi.fn(), request)).rejects.toMatchObject({ code, message: code })
+    await expect(requestBaseline('test', '前端', signal(), vi.fn(), request)).rejects.toMatchObject({ code, message: code })
     expect(request).toHaveBeenCalledOnce()
   })
 
   it('does not send requests without a key or with an already canceled signal', async () => {
     const request = intercept()
-    await expect(requestRoadmap('', '前端', signal(), vi.fn(), request)).rejects.toMatchObject({ code: 'unconfigured' })
-    await expect(requestRoadmap('test', '前端', AbortSignal.abort(), vi.fn(), request)).rejects.toMatchObject({ name: 'AbortError' })
+    await expect(requestBaseline('', '前端', signal(), vi.fn(), request)).rejects.toMatchObject({ code: 'unconfigured' })
+    await expect(requestBaseline('test', '前端', AbortSignal.abort(), vi.fn(), request)).rejects.toMatchObject({ name: 'AbortError' })
     expect(request).not.toHaveBeenCalled()
   })
 
@@ -190,7 +191,7 @@ describe('browser DeepSeek generation', () => {
   ])('rejects %s without re-calling the model', async (_label, data, code) => {
     const request = intercept(Response.json({ results }), sse(data))
     const onUpdate = vi.fn()
-    await expect(requestRoadmap('test', '前端', signal(), onUpdate, request)).rejects.toMatchObject({ code })
+    await expect(requestBaseline('test', '前端', signal(), onUpdate, request)).rejects.toMatchObject({ code })
     expect(request).toHaveBeenCalledTimes(2)
     expect(onUpdate).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'retry' }))
   })
@@ -201,7 +202,7 @@ describe('browser DeepSeek generation', () => {
     ['truncation', frame({ content: '{"ti' }) + frame({}, 'length') + end, '达到长度上限'],
   ])('repairs %s with a diagnostic but not the failed output', async (_label, data, diagnostic) => {
     const request = intercept(Response.json({ results }), sse(data), sse(completion()))
-    await expect(requestRoadmap('test', '前端', signal(), vi.fn(), request)).resolves.toEqual(exampleRoadmap)
+    await expect(requestBaseline('test', '前端', signal(), vi.fn(), request)).resolves.toEqual(exampleRoadmap)
     const [, initial, retry] = request.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))
     expect(JSON.parse(retry.messages[1].content)).toEqual({
       ...JSON.parse(initial.messages[1].content), repair: { previousAttempt: 1, issues: [{ path: [], message: expect.stringContaining(diagnostic) }] },
@@ -218,7 +219,7 @@ describe('browser DeepSeek generation', () => {
     else node.resources[0].sourceId = 'model-only-value'
     const request = intercept(Response.json({ results }), sse(frame({ reasoning_content: 'PRIVATE-THOUGHT' }) + completion(invalid)), sse(completion()))
     const onUpdate = vi.fn()
-    await expect(requestRoadmap('test', '前端', signal(), onUpdate, request)).resolves.toEqual(exampleRoadmap)
+    await expect(requestBaseline('test', '前端', signal(), onUpdate, request)).resolves.toEqual(exampleRoadmap)
     expect(request.mock.calls.map(([url]) => url)).toEqual([
       'https://api.deepseek.com/v1/tools/search', 'https://api.deepseek.com/chat/completions', 'https://api.deepseek.com/chat/completions',
     ])
@@ -240,7 +241,7 @@ describe('browser DeepSeek generation', () => {
       [new Response('sensitive response body', { status: 402 }), 'balance'],
     ] as const) {
       const request = intercept(Response.json({ results }), sse(frame({ content: '{}' }) + frame({}, 'stop') + end), response)
-      await expect(requestRoadmap('test', '前端', signal(), vi.fn(), request)).rejects.toMatchObject({ code, message: code })
+      await expect(requestBaseline('test', '前端', signal(), vi.fn(), request)).rejects.toMatchObject({ code, message: code })
       expect(request).toHaveBeenCalledTimes(3)
     }
   })
@@ -248,7 +249,7 @@ describe('browser DeepSeek generation', () => {
   it('allows canceling before the repair request is sent', async () => {
     const controller = new AbortController()
     const request = intercept(Response.json({ results }), sse(frame({ content: '{}' }) + frame({}, 'stop') + end))
-    const promise = requestRoadmap('test', '前端', controller.signal, (update) => {
+    const promise = requestBaseline('test', '前端', controller.signal, (update) => {
       if (update.type === 'retry') controller.abort()
     }, request)
     await expect(promise).rejects.toMatchObject({ name: 'AbortError' })
@@ -260,7 +261,7 @@ describe('browser DeepSeek generation', () => {
     const upstream = teardown()
     const request = intercept(Response.json({ results }), sse(upstream.body))
     const onUpdate = vi.fn()
-    const pending = requestRoadmap('test', '前端', cancel.signal, onUpdate, request)
+    const pending = requestBaseline('test', '前端', cancel.signal, onUpdate, request)
     upstream.push(frame({ content: '{"title":"Draft"' }))
     await vi.waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(4))
     const expected = kind === 'timeout' ? new GenerationError('timeout') : new DOMException('Canceled', 'AbortError')

@@ -415,7 +415,7 @@ function App() {
   }
 
   const isRoadmapPage = page === 'home' || page === 'generate' || page === 'roadmap' || page === 'example' || page === 'example-level-0' || page === 'example-level'
-  const generationBusy = ['searching', 'planning', 'saving'].includes(roadmaps.stage)
+  const generationBusy = ['analyzing', 'searching', 'planning', 'checking', 'writing', 'reviewing', 'saving'].includes(roadmaps.stage)
   const startGeneration = (topic: string) => {
     if (!roadmaps.hasKey) return openSettings(page === 'generate' ? 'generate' : 'home')
     roadmaps.start(topic, () => setPage('generate'))
@@ -456,10 +456,10 @@ function App() {
     <main className={`site-main site-main--${isRoadmapPage ? 'routes' : 'course'}`} tabIndex={-1} ref={main}>
       <div className="main-column">
         {!isRoadmapPage && <header className="page-topline"><h1>{pageTitle(page, activeSong, selectedSong, selectedGuidedCourse, activeGuidedCourse, lessonStage, findSkill(selectedSkillId)?.title)}</h1></header>}
-        {page === 'home' && <RoadmapHome topic={roadmaps.topic} onTopic={roadmaps.setTopic} onStart={() => startGeneration(roadmaps.topic)} hasKey={roadmaps.hasKey} online={online} busy={generationBusy} entries={roadmaps.entries} readError={roadmaps.readError} hasStarted={hasStarted} onImport={roadmaps.importEntries} />}
+        {page === 'home' && <RoadmapHome topic={roadmaps.topic} onTopic={roadmaps.setTopic} onStart={() => startGeneration(roadmaps.topic)} hasKey={roadmaps.hasKey} online={online} busy={generationBusy} unfinished={!!roadmaps.generation.checkpoint && roadmaps.stage !== 'complete'} entries={roadmaps.entries} readError={roadmaps.readError} hasStarted={hasStarted} onImport={roadmaps.importEntries} />}
         {page === 'example' && <RoadmapOverview roadmap={featuredRoadmap} links={exampleLinks} />}
         {(page === 'example-level-0' || page === 'example-level') && <RoadmapLevelPage key={view} roadmap={featuredRoadmap} links={exampleLinks} levelId={`level-${page === 'example-level-0' ? 0 : exampleLevel}`} label="拾艺原创路线" online={online} />}
-        {page === 'generate' && <RoadmapGeneration topic={roadmaps.generationTopic} stage={roadmaps.stage} generation={roadmaps.generation} failure={roadmaps.failure} hasKey={roadmaps.hasKey} online={online} result={latestRoadmap} retry={() => startGeneration(roadmaps.generationTopic)} cancel={roadmaps.cancel} />}
+        {page === 'generate' && <RoadmapGeneration topic={roadmaps.generationTopic} stage={roadmaps.stage} generation={roadmaps.generation} failure={roadmaps.failure} hasKey={roadmaps.hasKey} online={online} result={latestRoadmap} retry={() => startGeneration(roadmaps.generationTopic)} resume={roadmaps.resume} cancel={roadmaps.cancel} />}
         {page === 'roadmap' && (selectedRoadmap ? (editingRoadmap
           ? <RoadmapEditorPage key={view} entry={selectedRoadmap} initialLevel={selectedRoadmapLevel} hasKey={roadmaps.hasKey} online={online}
             store={roadmapDrafts} provisional={roadmaps.isProvisional(selectedRoadmap.id)} {...roadmapEdits(selectedRoadmap)} />

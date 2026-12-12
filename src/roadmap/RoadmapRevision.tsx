@@ -11,6 +11,8 @@ export type EditRoadmap = (change: (roadmap: Roadmap) => Roadmap) => Promise<boo
 
 const feedbackLimit = RevisionFeedbackSchema.maxLength ?? undefined
 const revisionErrors = {
+  quality: '模块未通过检查。',
+  budget: '已达到请求次数上限。',
   unconfigured: 'DeepSeek 密钥缺失或无效。请到设置页更新密钥。',
   invalid_result: '返回的模块格式不正确，请调整意见后重试。',
   timeout: '模块修正超时，请缩小修改范围后重试。',

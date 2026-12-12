@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { requestModuleRevision, requestRoadmap, type ModuleRevisionInput, type SearchCall } from './client'
+import { requestModuleRevision, type ModuleRevisionInput } from './client'
+import { requestRoadmap, type Step } from './generationFlow'
+import { checkpointKey, newCheckpoint, restoreCheckpoint, type GenerationCheckpoint } from './generationContracts'
 import { DeepSeekKeySchema } from './credentials'
 import { previewKey, type ModelPhase, type RoadmapPreview } from './deepSeekStream'
 import { addRoadmaps, deleteRoadmap, loadRoadmaps, saveRoadmap, updateRoadmap } from './storage'
@@ -9,11 +11,11 @@ import { ModelOutputError, type ModelValidationIssue } from './roadmapDiagnostic
 const DRAFT_KEY = 'shiyi.roadmap.draft'
 const DEEPSEEK_STORAGE_KEY = 'shiyi.roadmap.deepseek-key'
 const REASONING_DISPLAY_LIMIT = 128_000
-const GENERATION_TIMEOUT_MS = 150_000
-const REPAIR_TIMEOUT_MS = 90_000
-export type GenerationStage = 'idle' | 'searching' | 'planning' | 'saving' | 'error' | 'canceled' | 'complete'
+export type GenerationStage = Step | 'idle' | 'clarifying' | 'saving' | 'error' | 'canceled' | 'complete'
 export type GenerationProgress = {
-  search?: SearchCall
+  checkpoint?: GenerationCheckpoint
+  volatile?: boolean
+  stageIndex?: number
   reasoning?: string
   reasoningTruncated?: boolean
   modelPhase?: ModelPhase
@@ -21,7 +23,6 @@ export type GenerationProgress = {
   retry?: { current: number; max: number }
   validation?: { attempts: number; issues: ModelValidationIssue[] }
   preview: Record<string, RoadmapPreview>
-  plan?: { stages: number; levels: number }
   saved?: boolean
   latestId?: string
 }
@@ -51,15 +52,16 @@ function loadKey() {
 }
 
 export function useRoadmaps() {
-  const [topic, setTopic] = useState(getDraft)
-  const [generationTopic, setGenerationTopic] = useState(getDraft)
-  const [stage, setStage] = useState<GenerationStage>('idle')
+  const [restored] = useState(restoreCheckpoint)
+  const [topic, setTopic] = useState(() => restored?.topic ?? getDraft())
+  const [generationTopic, setGenerationTopic] = useState(() => restored?.topic ?? getDraft())
+  const [stage, setStage] = useState<GenerationStage>(restored?.profile?.questions.length && !restored.answers ? 'clarifying' : 'idle')
   const [failure, setFailure] = useState<GenerationFailure>('unavailable')
   const [entries, setEntries] = useState<SavedRoadmap[]>([])
   const [loaded, setLoaded] = useState(false)
   const [readError, setReadError] = useState(false)
   const [unsaved, setUnsaved] = useState<string[]>([])
-  const [generation, setGeneration] = useState<GenerationProgress>({ preview: {} })
+  const [generation, setGeneration] = useState<GenerationProgress>({ preview: {}, checkpoint: restored })
   const [apiKey, setApiKey] = useState(loadKey)
   const active = useRef<AbortController | null>(null)
   const updated = useRef(new Map<string, SavedRoadmap | null>())
@@ -77,7 +79,6 @@ export function useRoadmaps() {
     }
     setApiKey(next)
     if (next && stage === 'error' && failure === 'unconfigured') {
-      setGeneration({ preview: {} })
       setStage('idle')
     }
     return true
@@ -141,73 +142,93 @@ export function useRoadmaps() {
     return saved
   }
 
-  function start(target: string, goToGeneration: () => void) {
+  function start(target: string, goToGeneration: () => void, checkpoint?: GenerationCheckpoint, answers?: string[]) {
     const input = TopicSchema.safeParse(target)
     if (active.current || !input.success || !apiKey || !navigator.onLine) return
     const controller = new AbortController()
+    const state = checkpoint ? structuredClone(checkpoint) : newCheckpoint(input.data)
+    if (answers) state.answers = answers
     active.current = controller
-    const abortForTimeout = () => controller.abort(new GenerationError('timeout'))
-    let timeout = window.setTimeout(abortForTimeout, GENERATION_TIMEOUT_MS)
-    try { sessionStorage.setItem(DRAFT_KEY, input.data) } catch { /* Draft persistence is optional. */ }
+    const current = () => active.current === controller && !controller.signal.aborted
+    function save(value: GenerationCheckpoint) {
+      if (!current()) return
+      let volatile = false
+      try {
+        sessionStorage.setItem(checkpointKey, JSON.stringify(value))
+      } catch {
+        volatile = true
+        try { sessionStorage.removeItem(checkpointKey) } catch { /* memory only */ }
+      }
+      const snapshot = structuredClone(value)
+      setGeneration(previous => ({ ...previous, checkpoint: snapshot, volatile }))
+    }
+    try { sessionStorage.setItem(DRAFT_KEY, input.data) } catch { /* optional */ }
     setGenerationTopic(input.data)
-    setGeneration({ preview: {} })
-    setStage('searching')
+    setGeneration({ planningStartedAt: Date.now(), preview: {} })
+    save(state)
+    setStage('analyzing')
     goToGeneration()
     void (async () => {
       try {
-        const roadmap = await requestRoadmap(apiKey, input.data, controller.signal, (update) => {
-          if (active.current !== controller || controller.signal.aborted) return
-          if (update.type === 'searching') {
-            setGeneration((current) => ({ ...current, search: update.search }))
-          } else if (update.type === 'planning') {
-            setGeneration({ search: update.search, planningStartedAt: Date.now(), preview: {} })
-            setStage('planning')
-          } else if (update.type === 'retry') {
-            window.clearTimeout(timeout)
-            timeout = window.setTimeout(abortForTimeout, REPAIR_TIMEOUT_MS)
-            setGeneration(({ search, planningStartedAt }) => ({
-              search, planningStartedAt, preview: {}, retry: { current: update.retry, max: update.maxRetries },
-            }))
-          } else if (update.type === 'model') {
-            setGeneration((current) => ({ ...current, modelPhase: update.phase }))
-          } else if (update.type === 'reasoning') {
-            setGeneration((current) => {
-              if (current.reasoningTruncated) return current
-              const reasoning = (current.reasoning ?? '') + update.text
-              return { ...current, reasoning: reasoning.slice(0, REASONING_DISPLAY_LIMIT), reasoningTruncated: reasoning.length > REASONING_DISPLAY_LIMIT }
-            })
-          } else {
-            const item = update.preview
-            setGeneration((current) => ({ ...current, preview: { ...current.preview, [previewKey(item)]: item } }))
-          }
+        const roadmap = await requestRoadmap({
+          key: apiKey, state, signal: controller.signal, save,
+          notify(update) {
+            if (!current()) return
+            if (update.type === 'step') {
+              setStage(update.step)
+              setGeneration(previous => ({ ...previous, stageIndex: update.stageIndex, retry: undefined,
+                modelPhase: undefined, reasoning: undefined, reasoningTruncated: false, preview: {} }))
+            } else if (update.type === 'retry') {
+              setGeneration(previous => ({ ...previous, preview: {}, reasoning: undefined, reasoningTruncated: false,
+                retry: { current: update.retry, max: update.maxRetries } }))
+            } else if (update.type === 'model') {
+              setGeneration(previous => ({ ...previous, modelPhase: update.phase }))
+            } else if (update.type === 'reasoning') {
+              setGeneration(previous => {
+                if (previous.reasoningTruncated) return previous
+                const reasoning = (previous.reasoning ?? '') + update.text
+                return { ...previous, reasoning: reasoning.slice(0, REASONING_DISPLAY_LIMIT), reasoningTruncated: reasoning.length > REASONING_DISPLAY_LIMIT }
+              })
+            } else if (update.type === 'preview') {
+              const item = update.preview
+              setGeneration(previous => ({ ...previous, preview: { ...previous.preview, [previewKey(item)]: item } }))
+            }
+          },
         })
         controller.signal.throwIfAborted()
-        window.clearTimeout(timeout)
+        if (!roadmap) {
+          setStage('clarifying')
+          return
+        }
         const id = crypto.randomUUID()
-        const levels = roadmap.stages.flatMap(({ levels }) => levels)
-        setGeneration((current) => ({ ...current, plan: { stages: roadmap.stages.length, levels: levels.length } }))
         setStage('saving')
         const saved = await persistNew({ id, roadmap, topic: input.data, completed: [], createdAt: new Date().toISOString() })
-        try { sessionStorage.removeItem(DRAFT_KEY) } catch { /* The result is not stored in sessionStorage. */ }
-        setGeneration((current) => ({ ...current, preview: {}, saved, latestId: id }))
+        if (saved) {
+          try {
+            sessionStorage.removeItem(checkpointKey)
+            sessionStorage.removeItem(DRAFT_KEY)
+          } catch { /* storage unavailable */ }
+        }
+        setGeneration(previous => ({ ...previous, preview: {}, saved, latestId: id }))
         setStage('complete')
       } catch (error) {
         const cause = controller.signal.aborted ? controller.signal.reason : error
-        setGeneration((current) => ({
-          ...current, preview: {},
+        setGeneration(previous => ({ ...previous, preview: {},
           validation: cause instanceof ModelOutputError ? { attempts: cause.attempts, issues: cause.issues } : undefined,
         }))
-        if (controller.signal.aborted && !(cause instanceof GenerationError)) {
-          setStage('canceled')
-        } else {
+        if (controller.signal.aborted) setStage('canceled')
+        else {
           setFailure(cause instanceof GenerationError ? cause.code : 'unavailable')
           setStage('error')
         }
       } finally {
-        window.clearTimeout(timeout)
         if (active.current === controller) active.current = null
       }
     })()
+  }
+
+  function resume(answers?: string[]) {
+    if (generation.checkpoint) start(generationTopic, () => {}, generation.checkpoint, answers)
   }
 
   function toggle(entry: SavedRoadmap, nodeId: string) {
@@ -286,7 +307,7 @@ export function useRoadmaps() {
     topic, setTopic, generationTopic, stage: stage === 'complete' && !latestId ? 'idle' as const : stage, failure, loaded, readError, unsaved, latestId,
     entries: [...entries].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
     isProvisional: (id: string) => newUnsaved.current.has(id),
-    generation, hasKey: Boolean(apiKey), setKey, start, toggle, edit, remove, importEntries, revise,
+    generation, resume, hasKey: Boolean(apiKey), setKey, start, toggle, edit, remove, importEntries, revise,
     cancel: () => active.current?.abort(),
   }
 }

@@ -1,3 +1,5 @@
+import { quality, type ClarificationQuestion, type GenerationCheckpoint } from './generationContracts'
+import type { SearchCall } from './client'
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, Check, ChevronDown, ChevronRight, Download, Guitar, Music2, Pencil, RefreshCw, Route, Trash2, Upload, X } from 'lucide-react'
 import { COURSES_VISIBLE } from '../courseVisibility'
@@ -39,8 +41,8 @@ function HomeLink({ href, title, detail, icon }: { href: string; title: string; 
   </li>
 }
 
-export function RoadmapHome({ topic, onTopic, onStart, hasKey, online, busy, entries, readError, hasStarted, onImport }: {
-  topic: string; onTopic: (topic: string) => void; onStart: () => void; hasKey: boolean; online: boolean; busy: boolean;
+export function RoadmapHome({ topic, onTopic, onStart, hasKey, online, busy, unfinished, entries, readError, hasStarted, onImport }: {
+  topic: string; onTopic: (topic: string) => void; onStart: () => void; hasKey: boolean; online: boolean; busy: boolean; unfinished: boolean;
   entries: SavedRoadmap[]; readError: boolean; hasStarted: boolean;
   onImport: (entries: SavedRoadmap[]) => Promise<{ added: number; skipped: number }>;
 }) {
@@ -92,6 +94,8 @@ export function RoadmapHome({ topic, onTopic, onStart, hasKey, online, busy, ent
                 : <Button className="button button--primary" type="submit" disabled={!online || !validTopic}>生成路线 <ArrowRight size={17} aria-hidden="true" /></Button>}
           </div>
         </PromptInput>
+        {!busy && hasKey && <p className="generation-assumptions">分阶段生成和审查会多次调用 DeepSeek，按实际用量计费。</p>}
+        {unfinished && !busy && <ButtonLink className="route-back" href="#/generate">查看未完成的路线 <ArrowRight size={16} /></ButtonLink>}
         {!online && <Notice tone="warning" role="status" className="topic-notice">离线时无法生成路线。</Notice>}
         <div className="topic-examples" role="group" aria-label="学习目标示例">
           {examples.map((example) => <Button key={example} type="button" onClick={() => { onTopic(example); input.current?.focus() }}>{example}</Button>)}
@@ -135,12 +139,18 @@ export function RoadmapHome({ topic, onTopic, onStart, hasKey, online, busy, ent
 }
 
 const stages = [
+  { id: 'analyzing', label: '分析需求', active: '正在分析学习目标' },
   { id: 'searching', label: '搜索资料', active: '正在搜索资料' },
   { id: 'planning', label: '编排路线', active: '正在编排路线' },
+  { id: 'checking', label: '检查结构', active: '正在检查先修与知识覆盖' },
+  { id: 'writing', label: '编写内容', active: '正在编写教学内容' },
+  { id: 'reviewing', label: '审查质量', active: '正在核对教学内容、练习与资料' },
   { id: 'saving', label: '保存路线', active: '正在保存路线' },
 ] as const
 
 const failures: Record<GenerationFailure, string> = {
+  quality: '路线仍有待解决的问题，尚未保存。可继续修正或修改学习目标。',
+  budget: '本次生成已达到 32 次请求上限。已保留现有内容，请缩小目标后重新开始。',
   unconfigured: 'DeepSeek 密钥缺失或无效。配置密钥后再试。',
   bad_request: '无法读取这个学习目标，请修改后再试。',
   rate_limit: 'DeepSeek 请求过于频繁。请稍后再试。',
@@ -204,12 +214,12 @@ function useFollowOutput(update: object | string) {
   return { scrollArea, following, updateFollowing, followLatest: () => setFollowing(true) }
 }
 
-function SearchCallPanel({ search, stage }: { search: NonNullable<GenerationProgress['search']>; stage: GenerationStage }) {
+function SearchCallPanel({ search, stage }: { search: SearchCall; stage: GenerationStage }) {
   const { parameters, sources } = search
   const label = sources ? `${sources.length} 条资料`
     : stage === 'searching' ? '请求中' : stage === 'canceled' ? '已取消' : '未获取可用资料'
-  return <details className="generation-trace" open={stage === 'searching'}>
-    <summary><ChevronDown size={16} aria-hidden="true" /><span>搜索资料调用</span><small>{label}</small></summary>
+  return <details className="generation-trace">
+    <summary><ChevronDown size={16} aria-hidden="true" /><span>{parameters.query}</span><small>{label}</small></summary>
     <div className="generation-trace-content">
       <code>POST /v1/tools/search</code>
       <pre className="generation-search-parameters" aria-label="搜索请求参数">{JSON.stringify(parameters, null, 2)}</pre>
@@ -297,45 +307,108 @@ function EditRoadmapLink({ href, level = false }: { href: string; level?: boolea
   return <ButtonLink className="button button--plain" href={href}><Pencil size={16} aria-hidden="true" /> {level ? '编辑等级' : '编辑路线'}</ButtonLink>
 }
 
-export function RoadmapGeneration({ topic, stage, generation, failure, retry, cancel, hasKey, online, result }: {
-  topic: string; stage: GenerationStage; generation: GenerationProgress; failure: GenerationFailure; retry: () => void; cancel: () => void;
+function Clarifications({ questions, resume, online }: {
+  questions: ClarificationQuestion[]; resume: (answers: string[]) => void; online: boolean
+}) {
+  const [answers, setAnswers] = useState(() => questions.map(() => ''))
+  function choose(index: number, text: string) {
+    setAnswers(values => values.map((value, i) => i === index ? text : value))
+  }
+  return <form className="generation-questions" onSubmit={event => { event.preventDefault(); resume(answers.map(answer => answer.trim())) }}>
+    <p>只回答你在意的问题，其他部分会按已有信息安排。</p>
+    {questions.map(({ label, options }, index) => <fieldset key={index}>
+      <legend>{label}</legend>
+      <div>{options.map((text, i) => <Button key={i} type="button" aria-pressed={answers[index] === text}
+        onClick={() => choose(index, answers[index] === text ? '' : text)}>{text}</Button>)}</div>
+      <input type="text" maxLength={240} value={answers[index]} aria-label={label + ' 自填回答'}
+        onChange={event => choose(index, event.target.value)} placeholder="也可以自己填写" />
+    </fieldset>)}
+    <div className="generation-actions">
+      <Button type="submit" className="button button--primary" disabled={!online || !answers.some(value => value.trim())}>继续生成 <ArrowRight size={17} /></Button>
+      <Button type="button" className="button button--plain" disabled={!online} onClick={() => resume([])}>跳过全部</Button>
+    </div>
+  </form>
+}
+
+function OutlinePanel({ state }: { state: GenerationCheckpoint }) {
+  const { outline, written } = state
+  if (!outline) return null
+  const levels = new Map(written.map(level => [level.id, level]))
+  return <details className="generation-trace" open>
+    <summary><ChevronDown size={16} aria-hidden="true" />学习大纲<small>{written.length} / {outline.stages.flatMap(s => s.levels).length} 个等级</small></summary>
+    <div className="generation-trace-content generation-outline">
+      <p>{outline.goal}</p>
+      {outline.stages.map(s => <section key={s.id}>
+        <h3>{s.title}</h3>
+        {s.levels.map(l => {
+          const lesson = levels.get(l.id)
+          const ready = lesson && !state.pending.includes(l.id)
+          return <details key={l.id}>
+            <summary>{l.title}{l.optional && '（选修）'}{ready && <Check size={15} aria-label="已编写" />}</summary>
+            <p>{l.outcome}</p>
+            {lesson && <>
+              {lesson.modules.map(m => <div key={m.id}><strong>{m.title}</strong>
+                {m.topics.map((item, i) => <p key={i}>{item.label} · {item.detail}</p>)}</div>)}
+              <p><strong>练习</strong>　{lesson.exercise}</p>
+              <p><strong>自查</strong>　{lesson.success}</p>
+              <p><strong>复习</strong>　{lesson.review}</p>
+            </>}
+          </details>
+        })}
+      </section>)}
+    </div>
+  </details>
+}
+
+export function RoadmapGeneration({ topic, stage, generation, failure, retry, resume, cancel, hasKey, online, result }: {
+  topic: string; stage: GenerationStage; generation: GenerationProgress; failure: GenerationFailure; retry: () => void; resume: (answers?: string[]) => void; cancel: () => void;
   hasKey: boolean; online: boolean; result?: SavedRoadmap;
 }) {
   const completed = stage === 'complete' ? result : undefined
   const completedLinks = completed && savedRoadmapLinks(completed.id)
-  const { search, reasoning, reasoningTruncated, plan, saved, preview, modelPhase, planningStartedAt, retry: repair, validation } = generation
-  const modelStatus = modelPhase === 'writing' ? '正在输出路线' : modelPhase === 'thinking' ? '模型正在思考' : '等待模型响应'
-  const planningStatus = repair ? `正在自动修正路线（${repair.current}/${repair.max}） · ${modelStatus}` : modelStatus
-  const validationFailure = stage === 'error' && failure === 'invalid_result' ? validation : undefined
+  const { saved, checkpoint, volatile, stageIndex, reasoning, reasoningTruncated, preview, modelPhase, planningStartedAt, retry: repair, validation } = generation
   const index = stages.findIndex(({ id }) => stage === id)
   const running = index !== -1
+  const asking = stage === 'clarifying'
   const needsKey = !hasKey || (stage === 'error' && failure === 'unconfigured')
   const canRetry = TopicSchema.safeParse(topic).success
+  const validationFailure = stage === 'error' && failure === 'invalid_result' ? validation : undefined
+  const outline = checkpoint?.outline
+  const count = outline?.stages.flatMap(s => s.levels).length
+  const assessment = checkpoint?.report && quality(checkpoint.report)
   const summaries = [
-    search?.sources ? `${search.sources.length} 条资料` : '',
-    plan ? `${plan.stages} 个阶段 · ${plan.levels} 个等级` : '',
+    checkpoint?.profile && !checkpoint.profile.questions.length ? '目标已明确' : '',
+    checkpoint?.sources ? checkpoint.sources.length + ' 条资料' : '',
+    outline ? outline.stages.length + ' 个阶段' : '',
+    checkpoint?.checked ? '已通过' : '',
+    count && checkpoint?.written.length === count && !checkpoint.pending.length ? count + ' 个等级' : '',
+    assessment?.passed ? '已通过' : '',
     saved === true ? '已存到浏览器' : '',
   ]
-  const saveWarning = '未能保存到浏览器。可在路线详情页下载备份。'
+  const stepText = stage === 'writing' && outline && stageIndex !== undefined
+    ? '正在编写第 ' + (stageIndex + 1) + ' / ' + outline.stages.length + ' 阶段 · ' + outline.stages[stageIndex].title
+    : stages[index]?.active
   const status = stage === 'error' ? validationFailure
-    ? `路线已自动修正 ${validationFailure.attempts - 1} 次，仍未通过校验，未保存。可以缩小学习范围后再试。`
+    ? '当前步骤已自动修正 ' + (validationFailure.attempts - 1) + ' 次，仍未通过校验。'
     : failures[failure]
-    : stage === 'canceled' ? '已取消生成。'
-    : stage === 'idle' ? canRetry ? '' : '先输入一个学习目标。'
-    : stage === 'complete' ? saved === false ? saveWarning : '路线已保存到此浏览器。'
-    : stage === 'planning' ? planningStatus : stages[index].active
+    : stage === 'canceled' ? '已取消生成，已完成的步骤会保留在当前标签页。'
+    : stage === 'idle' ? checkpoint?.calls === 32 ? failures.budget : checkpoint ? '发现未完成的路线，可从上次完成的步骤继续。' : canRetry ? '' : '先输入一个学习目标。'
+    : stage === 'complete' ? saved === false ? '未能保存到浏览器。可在路线详情页下载备份。' : '路线已保存到此浏览器。'
+    : asking ? '' : repair ? stepText + ' · 自动修正 ' + repair.current + '/' + repair.max
+    : (checkpoint?.rounds ? '第 ' + checkpoint.rounds + ' 轮修正 · ' : '') + stepText
+  const resumable = checkpoint && checkpoint.calls < 32 && !(stage === 'error' && failure === 'refusal')
   return <section className="generation-page generation-workbench">
     <div className="generation-topline">
       <ButtonLink className="route-back" href="#/"><ArrowLeft size={16} aria-hidden="true" /> {topic ? '修改目标' : '返回学习路线'}</ButtonLink>
       {running && stage !== 'saving' && <Button className="button button--plain" type="button" onClick={cancel}>取消生成 <X size={16} aria-hidden="true" /></Button>}
       {completedLinks && <EditRoadmapLink href={completedLinks.edit()} />}
     </div>
-    <h1 className="roadmap-heading" id="page-heading">{running ? '正在生成路线' : stage === 'complete' ? '路线已生成' : '生成学习路线'}</h1>
+    <h1 className="roadmap-heading" id="page-heading">{asking ? '再了解一下你的目标' : running ? '正在生成路线' : stage === 'complete' ? '路线已生成' : '生成学习路线'}</h1>
     {topic && <p className="generation-topic">{topic}</p>}
-    {(running || summaries.some(Boolean)) && <Card className="generation-process">
+    {!asking && (running || summaries.some(Boolean)) && <Card className="generation-process">
       <ol className="generation-track" aria-label="生成阶段" role="list">
         {stages.map(({ id, label }, i) => {
-          const done = Boolean(summaries[i])
+          const done = i !== index && Boolean(summaries[i])
           const current = i === index
           const saveFailed = id === 'saving' && saved === false
           return <li key={id} aria-current={current ? 'step' : undefined} className={done ? 'is-past' : current ? 'is-running' : saveFailed ? 'is-failed' : ''}>
@@ -346,8 +419,8 @@ export function RoadmapGeneration({ topic, stage, generation, failure, retry, ca
           </li>
         })}
       </ol>
-      {running && <div className="generation-progress-status"><span>{status}</span>
-        {stage === 'planning' && planningStartedAt !== undefined && <PlanningTimer startedAt={planningStartedAt} />}
+      {running && <div className="generation-progress-status"><span>{status}</span>{checkpoint && <span>请求 {checkpoint.calls} / 32</span>}
+        {planningStartedAt !== undefined && <PlanningTimer startedAt={planningStartedAt} />}
       </div>}
     </Card>}
     <span className="visually-hidden" role="status">{status}</span>
@@ -359,12 +432,32 @@ export function RoadmapGeneration({ topic, stage, generation, failure, retry, ca
       </div>
     </Notice>}
     {!online && !running && stage !== 'complete' && canRetry && <Notice className="generation-status" tone="warning" role="status">连网后可生成路线。</Notice>}
-    <div className="generation-actions">
-      {!running && stage !== 'complete' && needsKey && canRetry && <ButtonLink className="button button--primary" href={settingsLink('generate')} onClick={(event) => openSettings('generate', event)}>配置 DeepSeek 密钥 <ArrowRight size={17} aria-hidden="true" /></ButtonLink>}
-      {!running && stage !== 'complete' && !needsKey && canRetry && <Button className="button button--primary" type="button" disabled={!online} onClick={retry}>{stage === 'idle' ? '生成路线' : '重新生成'} <ArrowRight size={17} aria-hidden="true" /></Button>}
-    </div>
-    {search && <SearchCallPanel search={search} stage={stage} />}
-    {reasoning && <ReasoningPanel text={reasoning} truncated={reasoningTruncated} active={stage === 'planning' && modelPhase === 'thinking'} />}
+    {volatile && !completed && <Notice tone="warning">浏览器无法暂存进度。刷新或关闭页面会丢失本次进度。</Notice>}
+    {asking && checkpoint?.profile && !needsKey && <Clarifications questions={checkpoint.profile.questions} resume={resume} online={online} />}
+    {!running && !completed && <div className="generation-actions">
+      {needsKey && canRetry && <ButtonLink className="button button--primary" href={settingsLink('generate')} onClick={event => openSettings('generate', event)}>配置 DeepSeek 密钥 <ArrowRight size={17} aria-hidden="true" /></ButtonLink>}
+      {!needsKey && canRetry && !asking && <>
+        {resumable && <Button className="button button--primary" type="button" disabled={!online} onClick={() => resume()}>继续生成 <ArrowRight size={17} aria-hidden="true" /></Button>}
+        <Button className={resumable ? 'button button--plain' : 'button button--primary'} type="button" disabled={!online} onClick={retry}>{checkpoint ? '重新开始' : '生成路线'}</Button>
+      </>}
+    </div>}
+    {checkpoint && !asking && <>
+      {checkpoint.profile?.assumptions.length ? <p className="generation-assumptions">默认安排　{checkpoint.profile.assumptions.join(' · ')}</p> : null}
+      {!completed && !!checkpoint.feedback.length && <Notice tone="warning"><ul>{checkpoint.feedback.map((issue, i) => <li key={i}>{issue}</li>)}</ul></Notice>}
+      {checkpoint.report && assessment && !assessment.passed && <details className="generation-trace" open={stage === 'error'}>
+        <summary><ChevronDown size={16} />待修正的问题<small>{checkpoint.report.issues.length} 项</small></summary>
+        <ul className="generation-issues">{checkpoint.report.issues.map((item, i) => <li key={i}>
+          <strong>{item.scope === 'outline' ? '整体结构' : item.scope === 'stage' ? outline?.stages.find(s => s.id === item.target)?.title
+            : outline?.stages.flatMap(s => s.levels).find(l => l.id === item.target)?.title}</strong>　{item.reason} {item.suggestion}
+        </li>)}</ul>
+      </details>}
+      {!completed && <OutlinePanel state={checkpoint} />}
+      {!!checkpoint.searches.length && <details className="generation-trace">
+        <summary><ChevronDown size={16} />检索记录<small>{checkpoint.searches.length} 次检索</small></summary>
+        <div className="generation-trace-content">{checkpoint.searches.map(search => <SearchCallPanel key={search.parameters.query} search={search} stage={stage} />)}</div>
+      </details>}
+    </>}
+    {reasoning && <ReasoningPanel text={reasoning} truncated={reasoningTruncated} active={running && modelPhase === 'thinking'} />}
     {Object.keys(preview).length > 0 && <GenerationPreview items={preview} />}
     {completed && completedLinks && <RoadmapOverview embedded roadmap={completed.roadmap} links={completedLinks} toolbar={
       <div className="generation-actions">

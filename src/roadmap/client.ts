@@ -1,22 +1,20 @@
 import { z } from 'zod'
-import skill from '../../.agents/skills/learning-roadmap/SKILL.md?raw'
 import { DeepSeekKeySchema } from './credentials'
 import { readDeepSeekDraft, readDeepSeekResult, type ModelPhase, type RoadmapPreview } from './deepSeekStream'
-import { moduleRevisionPrompt, roadmapSystemPrompt } from './generationPrompt'
-import { describeModelIssues, ModelOutputError, type ModelValidationIssue } from './roadmapDiagnostics'
+import { moduleRevisionPrompt } from './generationPrompt'
+import { ModelOutputError, type ModelValidationIssue } from './roadmapDiagnostics'
 import {
-  GenerationError, RevisionFeedbackSchema, RoadmapModuleContentSchema, TopicSchema, trustedWebUrl, validateRoadmapCandidate,
+  GenerationError, RevisionFeedbackSchema, RoadmapModuleContentSchema, trustedWebUrl,
   type Roadmap, type RoadmapModuleContent, type RoadmapSource,
 } from './schema'
 
 const DEEPSEEK_URL = 'https://api.deepseek.com'
 const RESULT_LIMIT = 12
 const MAX_REPAIRS = 2
-const repairInstruction = '如果输入包含 repair，它是网站对上一轮输出的校验结果。根据 issues 中的路径和错误要求修正，在同一学习目标和检索资料下重新输出一条完整路线，不能只输出补丁。继续遵守安全规则、字段限制和资料引用约束。'
 const searchResponse = z.object({ results: z.array(z.unknown()) })
 const searchResult = z.object({ title: z.string(), url: z.string(), summary: z.string(), snippet: z.string() })
 
-type SearchSource = RoadmapSource & { evidence: string }
+export type SearchSource = RoadmapSource & { evidence: string }
 type SearchParameters = { query: string; count: number; need_content: boolean }
 export type SearchCall = { parameters: SearchParameters; sources?: SearchSource[] }
 export type GenerationUpdate =
@@ -44,11 +42,10 @@ function extractSources(payload: unknown) {
     seen.add(href)
     sources.push({ id: `source-${sources.length + 1}`, title: label, url: href, evidence })
   }
-  if (!sources.length) throw new GenerationError('search')
   return sources
 }
 
-function deepSeekPost(apiKey: string, signal: AbortSignal, request: typeof fetch) {
+export function deepSeekPost(apiKey: string, signal: AbortSignal, request: typeof fetch) {
   const key = DeepSeekKeySchema.safeParse(apiKey)
   if (!key.success) throw new GenerationError('unconfigured')
   return async function post(path: '/v1/tools/search' | '/chat/completions', data: object) {
@@ -84,59 +81,70 @@ async function completionStream(response: Response) {
   throw new GenerationError('unavailable')
 }
 
-export async function requestRoadmap(apiKey: string, topic: string, signal: AbortSignal, onUpdate: (update: GenerationUpdate) => void, request = fetch): Promise<Roadmap> {
-  const post = deepSeekPost(apiKey, signal, request)
-  const target = TopicSchema.safeParse(topic)
-  if (!target.success) throw new GenerationError('bad_request')
+type Post = ReturnType<typeof deepSeekPost>
+type Notify = (event: GenerationUpdate) => void
 
-  // Search accepts at most 128 Unicode code points; planning keeps the full goal.
-  const query = Array.from(target.data.replace(/\s+/gu, ' ')).slice(0, 128).join('').trimEnd()
-  const parameters = { query, count: RESULT_LIMIT, need_content: false }
+export async function searchMaterials(post: Post, topic: string, signal: AbortSignal, notify: Notify) {
+  const query = Array.from(topic.replace(/\s+/gu, ' ')).slice(0, 128).join('').trimEnd()
+  const parameters = { query, count: RESULT_LIMIT, need_content: false } as const
   signal.throwIfAborted()
-  onUpdate({ type: 'searching', search: { parameters } })
-  const search = await post('/v1/tools/search', parameters)
+  notify({ type: 'searching', search: { parameters } })
+  const response = await post('/v1/tools/search', parameters)
   let results: unknown
-  try { results = await search.json() } catch {
+  try { results = await response.json() } catch {
     signal.throwIfAborted()
     throw new GenerationError('search')
   }
   signal.throwIfAborted()
   const sources = extractSources(results)
-  onUpdate({ type: 'planning', search: { parameters, sources } })
+  if (sources.length) notify({ type: 'planning', search: { parameters, sources } })
+  return { parameters, sources }
+}
 
-  const prompt = roadmapSystemPrompt(skill)
-  const input = { topic: target.data, research: { sources } }
+export type ModelStep<T> = {
+  prompt: string
+  input: object
+  validate: (raw: unknown) => T
+  preview?: boolean
+  compact?: boolean
+}
+
+export async function generateObject<T>(
+  post: Post, signal: AbortSignal, notify: Notify, step: ModelStep<T>,
+): Promise<T> {
   let issues: ModelValidationIssue[] | undefined
   for (let attempt = 1; ; attempt++) {
+    signal.throwIfAborted()
     const repair = issues && { previousAttempt: attempt - 1, issues }
     try {
       const response = await post('/chat/completions', {
         model: 'deepseek-flash',
         thinking: { type: 'enabled' },
-        reasoning_effort: 'high',
+        reasoning_effort: step.compact ? 'low' : 'high',
         response_format: { type: 'json_object' },
         stream: true,
-        max_tokens: 16_000,
+        max_tokens: step.compact ? 6000 : 16_000,
         messages: [
-          { role: 'system', content: repair ? `${prompt}\n\n${repairInstruction}` : prompt },
-          { role: 'user', content: JSON.stringify(repair ? { ...input, repair } : input) },
+          { role: 'system', content: step.prompt + (repair ? '\n按 repair.issues 的路径修正错误，完整返回当前步骤要求的 JSON。' : '') },
+          { role: 'user', content: JSON.stringify(repair ? { ...step.input, repair } : step.input) },
         ],
       })
-      const candidate = await readDeepSeekDraft(await completionStream(response), signal, {
-        onPreview: (preview) => onUpdate({ type: 'preview', preview }),
-        onPhase: (phase) => onUpdate({ type: 'model', phase }),
-        onReasoning: (text) => onUpdate({ type: 'reasoning', text }),
-      })
+      const stream = await completionStream(response)
+      const updates = {
+        onPhase: (phase: ModelPhase) => notify({ type: 'model', phase }),
+        onReasoning: (text: string) => notify({ type: 'reasoning', text }),
+      }
+      const candidate = step.preview
+        ? await readDeepSeekDraft(stream, signal, { ...updates, onPreview: (preview) => notify({ type: 'preview', preview }) })
+        : await readDeepSeekResult(stream, signal, updates)
       signal.throwIfAborted()
-      const result = validateRoadmapCandidate(candidate, sources)
-      if (result.success) return result.data
-      throw new ModelOutputError(describeModelIssues(result.error.issues))
+      return step.validate(candidate)
     } catch (cause) {
       signal.throwIfAborted()
       if (!(cause instanceof ModelOutputError)) throw cause
       if (attempt > MAX_REPAIRS) throw new ModelOutputError(cause.issues, attempt)
       issues = cause.issues
-      onUpdate({ type: 'retry', retry: attempt, maxRetries: MAX_REPAIRS })
+      notify({ type: 'retry', retry: attempt, maxRetries: MAX_REPAIRS })
     }
   }
 }

@@ -169,7 +169,7 @@ export function assembleRoadmap(candidate: unknown, evidence: RoadmapSource[]): 
   return result.success ? result.data : undefined
 }
 
-export type GenerationFailure = 'unconfigured' | 'bad_request' | 'rate_limit' | 'balance' | 'search' | 'refusal' | 'invalid_result' | 'timeout' | 'unavailable'
+export type GenerationFailure = 'quality' | 'budget' | 'unconfigured' | 'bad_request' | 'rate_limit' | 'balance' | 'search' | 'refusal' | 'invalid_result' | 'timeout' | 'unavailable'
 
 export class GenerationError extends Error {
   constructor(readonly code: GenerationFailure) {
